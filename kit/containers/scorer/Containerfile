@@ -1,0 +1,26 @@
+# Scorer image: runs `python -m fg ...` against agent code. Build context is the repo root.
+# The kit itself is mounted at /kit (read-only) at run time, not copied in.
+FROM python:3.12-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pip install --no-cache-dir uv==0.13.9
+
+# The kit's own Python deps, from the lockfile, into the system interpreter.
+COPY pyproject.toml uv.lock /tmp/kit-deps/
+RUN cd /tmp/kit-deps && uv export --frozen --no-hashes --no-emit-project -o requirements.txt \
+    && uv pip install --system --no-cache -r requirements.txt \
+    && rm -rf /tmp/kit-deps
+
+# Pre-fetch what scoring needs into the uv cache the run uses (UV_CACHE_DIR=/tmp/uv), so it works offline:
+# the analysers fg/quality.py runs via uvx (ANALYSERS is passed by build_image from fg.quality.TOOLS) and the
+# mutation/test deps.
+ARG ANALYSERS
+ENV UV_CACHE_DIR=/tmp/uv
+RUN test -n "$ANALYSERS" && for t in $ANALYSERS; do uvx --quiet "$t" --version >/dev/null; done \
+    && uv venv --quiet /tmp/warm && uv pip install --quiet --python /tmp/warm/bin/python pytest httpx \
+    && rm -rf /tmp/warm \
+    && chmod -R a+rwX /tmp/uv
+
+WORKDIR /kit

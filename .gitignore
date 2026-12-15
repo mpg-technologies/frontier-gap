@@ -1,0 +1,7 @@
+.venv/
+.fg-venv/
+__pycache__/
+*.pyc
+.superpowers/
+runs/
+.env

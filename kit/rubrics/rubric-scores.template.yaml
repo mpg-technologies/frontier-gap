@@ -1,0 +1,19 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions:
+  boundaries:
+  time_model:
+  consistency:
+  change_points:
+  testing:
+code:
+  dry:
+  srp:
+  kiss:
+  yagni:
+  extensibility:
+  errors:
+  naming:
+  testability:
+notes: |

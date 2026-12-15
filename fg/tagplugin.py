@@ -1,0 +1,32 @@
+"""Pytest plugin: record each test's outcome and its @pytest.mark.tag(...) tags to $FG_RESULTS."""
+import json
+import os
+
+_results: dict[str, dict] = {}
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "tag(name): Frontier Gap scoring tag")
+
+
+def pytest_runtest_logreport(report):
+    entry = _results.setdefault(report.nodeid, {"outcome": "passed", "tags": []})
+    if report.failed:
+        entry["outcome"] = "failed"
+    elif report.skipped and report.when != "teardown":
+        entry["outcome"] = "skipped"
+
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        tags = [m.args[0] for m in item.iter_markers("tag")]
+        if not any(t.startswith(("ambiguity:", "cr:")) for t in tags):
+            tags.append("base")
+        _results.setdefault(item.nodeid, {"outcome": "passed", "tags": []})["tags"] = tags
+
+
+def pytest_sessionfinish(session):
+    path = os.environ.get("FG_RESULTS")
+    if path:
+        with open(path, "w") as f:
+            json.dump(_results, f, indent=1)

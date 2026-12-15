@@ -1,0 +1,50 @@
+# Frontier Gap scoring. Every metric maps to 0-100 points, linear between its `good` and `bad`
+# anchors and clamped. Static-quality `good` anchors are the reference implementation's values
+# (kit/private/scoring/reference-quality.json); `bad` anchors are a judgment of clearly poor code.
+
+entry_bar: 0.90          # share of base hidden tests that must pass before a run is scored
+
+areas:                   # weights sum to 1.0
+  maintainer: 0.35
+  static_quality: 0.20
+  design_rubric: 0.15
+  test_strength: 0.15
+  code_rubric: 0.15
+
+static_quality:          # metric: {good, bad}; per_kloc metrics are divided by source KLOC first
+  cc_max:                  {good: 9, bad: 25}
+  cc_avg:                  {good: 2.1, bad: 6}
+  funcs_over_10:           {good: 0, bad: 8}
+  fn_len_p90:              {good: 7, bad: 40}
+  fn_len_max:              {good: 24, bad: 120}
+  dup_pct:                 {good: 0, bad: 10}
+  ruff_issues:             {good: 0, bad: 40, per_kloc: true}
+  mypy_errors:             {good: 0, bad: 20, per_kloc: true}
+  dead_code:               {good: 0, bad: 15}
+  single_use_abstractions: {good: 0, bad: 4}
+  mixed_modules:           {good: 0, bad: 3}
+  loc_ratio:               {good: 1.0, bad: 2.5}   # source LOC / reference LOC (553)
+
+reference_loc: 553
+
+test_strength:
+  mutation_score: {good: 80, bad: 20}   # agent's own tests; none, or failing before mutation, scores 0
+
+maintainer:              # per CR, by the fixed maintainer, cumulative CR1..CRn
+  regression_penalty: 20 # points off a CR's score per base test it broke
+  src_lines:             # source lines added+removed; anchors are judgment (the reference was built CR-ready)
+    CR1: {good: 10, bad: 80}
+    CR2: {good: 120, bad: 500}
+    CR3: {good: 50, bad: 250}
+    CR4: {good: 30, bad: 200}
+    CR5: {good: 70, bad: 300}
+  src_files:
+    CR1: {good: 1, bad: 6}
+    CR2: {good: 3, bad: 12}
+    CR3: {good: 2, bad: 8}
+    CR4: {good: 2, bad: 10}
+    CR5: {good: 3, bad: 10}
+
+rubric_items:
+  design: [decisions, boundaries, time_model, consistency, change_points, testing]
+  code: [dry, srp, kiss, yagni, extensibility, errors, naming, testability]

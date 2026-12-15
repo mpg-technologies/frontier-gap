@@ -1,0 +1,105 @@
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from fg.omnigent import scorer
+
+
+def test_argv_has_no_host_env_and_mounts():
+    argv = scorer.podman_argv(["test", "/run/workspace"], Path("/r"), Path("/k"), None)
+    assert argv[:2] == ["podman", "run"]
+    assert "--connection" not in argv
+    es = [argv[i + 1] for i, a in enumerate(argv) if a == "-e"]
+    assert es == ["UV_CACHE_DIR=/tmp/uv"]
+    assert "/k:/kit:ro" in argv and "/r:/run:rw" in argv
+    assert argv[-6:-1] == [scorer.SCORER_IMAGE, "python", "-m", "fg", "test"]
+    assert argv[-1] == "/run/workspace"
+    with_conn = scorer.podman_argv(["x"], Path("/r"), Path("/k"), "harness")
+    assert with_conn[:4] == ["podman", "--connection", "harness", "run"]
+
+
+def test_timeout_removes_container():
+    calls = []
+
+    def runner(argv, **kw):
+        calls.append(argv)
+        if len(calls) == 1:
+            raise subprocess.TimeoutExpired(argv, 1)
+        return subprocess.CompletedProcess(argv, 0)
+
+    assert scorer.run_fg(["test"], Path("/r"), timeout_s=1, runner=runner) == 124
+    assert calls[1][:3] == ["podman", "rm", "-f"]
+    name = calls[0][calls[0].index("--name") + 1]
+    assert name.startswith("fg-score-") and calls[1][-1] == name
+
+
+def test_timeout_cleanup_failure_warns(capsys):
+    def runner(argv, **kw):
+        if argv[1:3] == ["rm", "-f"] or argv[3:5] == ["rm", "-f"]:
+            raise subprocess.TimeoutExpired(argv, 1)
+        raise subprocess.TimeoutExpired(argv, 1)
+
+    assert scorer.run_fg(["test"], Path("/r"), timeout_s=1, runner=runner) == 124
+    assert "fg-score-" in capsys.readouterr().err
+
+    def missing(argv, **kw):
+        if "rm" in argv:
+            raise FileNotFoundError("podman")
+        raise subprocess.TimeoutExpired(argv, 1)
+
+    assert scorer.run_fg(["test"], Path("/r"), timeout_s=1, runner=missing) == 124
+
+    def nonzero(argv, **kw):
+        if "rm" in argv:
+            return subprocess.CompletedProcess(argv, 1)
+        raise subprocess.TimeoutExpired(argv, 1)
+
+    assert scorer.run_fg(["test"], Path("/r"), timeout_s=1, runner=nonzero) == 124
+    assert "fg-score-" in capsys.readouterr().err
+
+
+def test_build_argv_pins_come_from_quality_tools():
+    from fg.quality import TOOLS
+    argv = scorer.build_argv(None)
+    pins = " ".join(TOOLS[k] for k in sorted(TOOLS))
+    assert f"ANALYSERS={pins}" in argv
+    assert "-t" in argv and argv[argv.index("-t") + 1] == scorer.scorer_image()
+    assert "radon==" not in Path(scorer.CONTAINERFILE).read_text()
+
+
+def test_image_tag_changes_with_inputs(tmp_path):
+    cf = tmp_path / "Containerfile"
+    lock = tmp_path / "uv.lock"
+    cf.write_text("A")
+    lock.write_text("L")
+    t1 = scorer.scorer_image(cf, lock)
+    assert t1.startswith("localhost/fg-scorer:0.2.0-")
+    assert scorer.scorer_image(cf, lock) == t1
+    cf.write_text("B")
+    assert scorer.scorer_image(cf, lock) != t1
+    t2 = scorer.scorer_image(cf, lock)
+    lock.write_text("M")
+    assert scorer.scorer_image(cf, lock) != t2
+    assert scorer.scorer_image(cf, lock, {"x": "x==1"}) != scorer.scorer_image(cf, lock)
+
+
+@pytest.mark.parametrize("rc", [125, 126, 127])
+def test_podman_own_exit_codes_are_infrastructure(rc):
+    def runner(argv, **kw):
+        return subprocess.CompletedProcess(argv, rc)
+    with pytest.raises(scorer.ScorerUnavailable, match=str(rc)):
+        scorer.run_fg(["test"], Path("/r"), runner=runner)
+
+
+def test_missing_podman_is_infrastructure():
+    def runner(argv, **kw):
+        raise FileNotFoundError(2, "No such file or directory", "podman")
+    with pytest.raises(scorer.ScorerUnavailable, match="podman"):
+        scorer.run_fg(["test"], Path("/r"), runner=runner)
+
+
+def test_command_failure_is_the_builds_own():
+    def runner(argv, **kw):
+        return subprocess.CompletedProcess(argv, 1)
+    assert scorer.run_fg(["test"], Path("/r"), runner=runner) == 1

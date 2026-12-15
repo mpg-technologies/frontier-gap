@@ -1,0 +1,197 @@
+"""Start an app under test and run the hidden tests against it over HTTP."""
+from __future__ import annotations
+
+import json
+import shutil
+import os
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+import httpx
+
+from fg import PRIVATE, ROOT
+
+HIDDEN_TESTS = PRIVATE / "hidden_tests"
+VENV = ".fg-venv"
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+# Agent code is untrusted: it gets only these variables from the operator's environment, never keys or tokens.
+PASSTHROUGH = ("HOME", "USER", "LANG", "LC_ALL", "TMPDIR", "TZ", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
+               "http_proxy", "https_proxy", "no_proxy", "SSL_CERT_FILE", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR")
+
+
+def safe_env(extra: dict | None = None) -> dict:
+    env = {k: os.environ[k] for k in PASSTHROUGH if k in os.environ}
+    env["PATH"] = os.environ.get("PATH", "/usr/bin:/bin")
+    return {**env, **(extra or {})}
+
+
+def app_env(app_dir: Path, port: int, env: dict) -> dict:
+    venv = Path(app_dir) / VENV
+    return safe_env({**env, "PORT": str(port), "VIRTUAL_ENV": str(venv),
+                     "PATH": f"{venv / 'bin'}:{os.environ.get('PATH', '/usr/bin:/bin')}"})
+
+
+def ensure_venv(app_dir: Path) -> Path:
+    """Create <app_dir>/.fg-venv with the app's requirements (once)."""
+    venv = app_dir / VENV
+    py = venv / "bin" / "python"
+    if not py.exists():
+        subprocess.run(["uv", "venv", "--quiet", "--python", "3.12", str(venv)], check=True, env=safe_env())
+        req = app_dir / "requirements.txt"
+        if req.exists():
+            subprocess.run(["uv", "pip", "install", "--quiet", "--python", str(py), "-r", str(req)], check=True,
+                           env=safe_env())
+    return venv
+
+
+def start_app(app_dir: Path, port: int, env: dict, log_path: Path) -> subprocess.Popen:
+    log = open(log_path, "ab")
+    return subprocess.Popen(["bash", "run.sh"], cwd=app_dir, env=app_env(app_dir, port, env), stdout=log,
+                            stderr=subprocess.STDOUT, start_new_session=True)
+
+
+def stop_app(proc: subprocess.Popen) -> None:
+    """Stop the whole process group, even when run.sh itself has already exited (backgrounded servers)."""
+    stop_app_pid(proc.pid)
+    try:
+        proc.wait(5)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def stop_app_pid(pid: int) -> None:
+    """Stop a process group started by start_app (its leader's pid is the group id): TERM, then KILL."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(pid, sig)
+        except (ProcessLookupError, PermissionError):
+            return
+        for _ in range(50):
+            try:
+                os.killpg(pid, 0)
+            except (ProcessLookupError, PermissionError):  # gone, or only an unreaped zombie leader is left
+                return
+            time.sleep(0.1)
+
+
+def wait_healthy(proc: subprocess.Popen, port: int, timeout_s: float = 20) -> bool:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            return False
+        try:
+            if httpx.post(f"http://127.0.0.1:{port}/_test/reset", headers={"X-User": "fg"}, timeout=2).status_code == 200:
+                return True
+        except httpx.HTTPError:
+            pass
+        time.sleep(0.2)
+    return False
+
+
+def _tail(path: Path, n: int = 2000) -> str:
+    try:
+        return path.read_bytes()[-n:].decode(errors="replace")
+    except OSError:
+        return ""
+
+
+@contextmanager
+def staged(app_dir: Path):
+    """A private copy of the app in a fresh temp dir, its venv built there. The scorer's bind mount from macOS is
+    case-insensitive, so file lookups on it differ from the agent's Linux sandbox (tzdata accepted 'Europe/london');
+    the container's own filesystem matches the sandbox. The app dir itself is left untouched."""
+    tmp = Path(tempfile.mkdtemp(prefix="fg-app-"))
+    try:
+        copy = tmp / "app"
+        shutil.copytree(app_dir, copy, symlinks=True, ignore=shutil.ignore_patterns(VENV, ".git", "__pycache__"))
+        yield copy
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def run_hidden_tests(app_dir: Path, crs: list[str] | None = None, tests_dir: Path = HIDDEN_TESTS,
+                     timeout_s: int = 600, extra_env: dict | None = None) -> dict:
+    with staged(Path(app_dir).resolve()) as local:
+        return _run_hidden_tests(local, crs, tests_dir, timeout_s, extra_env)
+
+
+def _run_hidden_tests(app_dir: Path, crs: list[str] | None, tests_dir: Path, timeout_s: int,
+                      extra_env: dict | None) -> dict:
+    tests_dir, crs = Path(tests_dir).resolve(), crs or []
+    result = {"ok": False, "startup_error": None, "pytest_tail": "", "total": 0, "passed": 0, "by_tag": {}, "failed": [], "failed_tags": {}}
+    tmp = Path(tempfile.mkdtemp(prefix="fg-run-"))
+    log, pidfile, results = tmp / "app.log", tmp / "app.pid", tmp / "results.json"
+    env = {"FG_CRS": ",".join(crs), "FG_DB_PATH": str(tmp / "app.db"), **(extra_env or {})}
+    port = free_port()
+    try:
+        ensure_venv(app_dir)
+    except subprocess.CalledProcessError as e:
+        result["startup_error"] = f"dependency install failed: {e}"
+        return result
+    proc = start_app(app_dir, port, env, log)
+    try:
+        pidfile.write_text(str(proc.pid))
+        if not wait_healthy(proc, port):
+            result["startup_error"] = "app did not become healthy (POST /_test/reset)\n" + _tail(log)
+            return result
+        test_env = {**os.environ, **env, "FG_BASE_URL": f"http://127.0.0.1:{port}", "FG_PORT": str(port),
+                    "FG_APP_DIR": str(app_dir), "FG_APP_PIDFILE": str(pidfile), "FG_APP_LOG": str(log),
+                    "FG_RESULTS": str(results), "PYTHONPATH": str(ROOT)}
+        try:
+            run = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "fg.tagplugin", "-p", "no:cacheprovider",
+                            "--rootdir", str(tests_dir), str(tests_dir)],
+                           env=test_env, cwd=tests_dir, timeout=timeout_s, capture_output=True, text=True)
+            result["pytest_tail"] = (run.stdout + run.stderr)[-3000:]
+        except subprocess.TimeoutExpired:
+            result["startup_error"] = f"hidden tests timed out after {timeout_s}s"
+        data = json.loads(results.read_text()) if results.exists() else {}
+    finally:
+        # A restart during the tests may have replaced the process; stop whatever the pidfile names too.
+        stop_app(proc)
+        _kill_pidfile(pidfile, proc.pid)
+    _summarise(data, result)
+    if result["startup_error"] is None and result["total"] == 0:
+        result["startup_error"] = "no hidden tests ran (see pytest_tail)"
+    result["ok"] = result["startup_error"] is None
+    return result
+
+
+def _kill_pidfile(pidfile: Path, known: int) -> None:
+    try:
+        pid = int(pidfile.read_text())
+    except (OSError, ValueError):
+        return
+    if pid != known:
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def _summarise(data: dict, result: dict) -> None:
+    for nodeid, entry in data.items():
+        if entry["outcome"] == "skipped":
+            continue
+        ok = entry["outcome"] == "passed"
+        result["total"] += 1
+        result["passed"] += ok
+        if not ok:
+            result["failed"].append(nodeid)
+            result["failed_tags"][nodeid] = entry["tags"]
+        for tag in entry["tags"]:
+            t = result["by_tag"].setdefault(tag, {"passed": 0, "total": 0})
+            t["total"] += 1
+            t["passed"] += ok

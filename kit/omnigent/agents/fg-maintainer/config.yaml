@@ -1,0 +1,20 @@
+spec_version: 1
+name: $name
+description: Frontier Gap eval role agent (maintainer).
+
+executor:
+  type: omnigent
+  config:
+    harness: $harness
+  model: $model
+
+os_env:
+  type: caller_process
+  cwd: .
+  sandbox:
+    type: none
+
+prompt: |
+  You are a software engineer working in this workspace. Follow the user's instructions exactly.
+  Ask any questions as plain text in your reply; the user reads your replies and will answer. Don't use a
+  question tool such as AskUserQuestion.

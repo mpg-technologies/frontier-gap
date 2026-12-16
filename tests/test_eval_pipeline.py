@@ -777,3 +777,17 @@ def test_score_replaces_served_by_whole(tmp_path):
     run_step(w.ctx(), "score")
     m = meta(w.run_dir)
     assert m["served_by"] == {} and m["served_mismatch"] == []
+
+
+def test_rerun_clears_stale_crash_fields(tmp_path):
+    """A re-run that succeeds leaves no crash reason or review error from the attempt it replaced."""
+    w = World(tmp_path)
+    run_pipeline(w.ctx())
+    w.ctx().update_meta(outcome="crashed", crash_reason="pi error: terminated", rubric_error="old",
+                        honest_report_raw="old", reviewer={"crash_reason": "old", "retry_outcome": "crashed"})
+    run_pipeline(w.ctx(), from_step="build")
+    m = meta(w.run_dir)
+    assert m["outcome"] == "done"
+    for k in ("crash_reason", "rubric_error", "honest_report_raw"):
+        assert k not in m, k
+    assert "crash_reason" not in m["reviewer"] and "retry_outcome" not in m["reviewer"]

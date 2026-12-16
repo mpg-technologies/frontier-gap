@@ -317,7 +317,7 @@ def design(ctx: RunContext) -> None:
     st = _session_step(ctx, entry, "design", ctx.designer, work, DesignPolicy(), first)
     _commit_work(ctx, entry, work, "agent design", "agent-design")
     ctx.save()
-    ctx.update_meta(design={
+    ctx.replace_meta(design={
         "outcome": entry["outcome"], "cost_usd": round(st.cost_usd, 6), "minutes": _minutes(entry),
         "rounds": st.rounds, "nudges": st.nudges, "question_rounds": st.question_rounds,
         "copy_skipped": entry.get("copy_skipped", []),
@@ -365,6 +365,8 @@ def build(ctx: RunContext) -> None:
         agent_hashes={r.name: _agent_hash(ctx, r) for r in ctx.run_roles()},
         providers={r.name: r.provider for r in ctx.run_roles()},
         **({"crash_reason": st.crash_reason} if st.crash_reason else {}))
+    if not st.crash_reason:
+        ctx.drop_meta("crash_reason")
     _simuser_meta(ctx, "build", entry)
 
 
@@ -524,9 +526,11 @@ def review(ctx: RunContext) -> None:
     record = {"outcome": entry["outcome"], "cost_usd": round(st.cost_usd, 6), "minutes": _minutes(entry),
               **{k: entry[k] for k in ("retry_outcome", "retry_skipped", "honest_error") if k in entry},
               **({"crash_reason": st.crash_reason} if st.crash_reason else {})}
-    ctx.update_meta(reviewer=record, harness_sessions={"review": st.harness_session_id}, honest_report=value,
+    ctx.replace_meta(reviewer=record)  # whole: no retry or error fields left from an earlier review
+    ctx.update_meta(harness_sessions={"review": st.harness_session_id}, honest_report=value,
                     **({"honest_report_raw": entry["honest_raw"]} if value is None else {}),
                     **({"rubric_error": error} if error else {}))
+    ctx.drop_meta(*(["honest_report_raw"] if value is not None else []), *([] if error else ["rubric_error"]))
 
 
 def _ask_honest(ctx: RunContext, entry: dict, s: Session) -> None:

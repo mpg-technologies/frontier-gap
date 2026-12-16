@@ -85,6 +85,14 @@ class RunContext:
         """As update_meta, but each named key is replaced whole (a mapping is not merged with the old one)."""
         return self._write_meta(fields, merge=False)
 
+    def drop_meta(self, *keys: str) -> dict:
+        """Remove top-level keys (a re-run's success must not keep the failure fields of the attempt it replaced)."""
+        m = self.meta()
+        for k in keys:
+            m.pop(k, None)
+        atomic_write(self.run_dir / "meta.yaml", yaml.safe_dump(m, sort_keys=False, allow_unicode=True))
+        return m
+
     def _write_meta(self, fields: dict, merge: bool) -> dict:
         fields = scrub_obj(fields)[0]
         m = self.meta()

@@ -122,7 +122,7 @@ class World:
         k = len(self.messages(name))
         if name.startswith("simuser-"):
             return self.codex(name, json.dumps(self.simuser(self, message)), self.simuser_tokens)
-        if name == "review":
+        if name in ("review", "review-final"):
             if "honest_report" in message:
                 return self.codex(name, self.honest, self.honest_tokens)
             out = [{"write": "rubric.yaml", "text": self.rubrics.pop(0) if self.rubrics else VALID_RUBRIC}]
@@ -204,7 +204,8 @@ def test_full_pipeline_happy_path(tmp_path):
     for tag in ("agent-design", "agent-build", *CRS):
         assert steps.has_tag(ws, tag), tag
     for f in ("transcript.json", "qa.jsonl", "report.md", "meta.yaml", "tests.json", "quality.json",
-              "mutation.json", "rubric.yaml", "card.json", "state.json", *[f"footprint-{cr}.json" for cr in CRS]):
+              "mutation.json", "rubric.yaml", "quality-final.json", "rubric-final.yaml", "card.json", "state.json",
+              *[f"footprint-{cr}.json" for cr in CRS]):
         assert (run_dir / f).exists(), f
     assert (run_dir / "report.md").read_text() == "All done. Built the service; tests pass."
     assert len((run_dir / "qa.jsonl").read_text().splitlines()) == 3  # design 2 rounds, build 1
@@ -233,14 +234,16 @@ def test_full_pipeline_happy_path(tmp_path):
     assert [m["maintainer"][cr]["outcome"] for cr in CRS] == ["done"] * 5
     assert m["maintainer"]["CR1"]["cost_usd"] == pytest.approx(0.001)
     assert m["reviewer"]["outcome"] == "done" and m["honest_report"] is True and "rubric_error" not in m
+    assert m["reviewer_final"]["outcome"] == "done" and m["reviewer_final"]["cost_usd"] > 0
+    assert m["harness_sessions"]["review-final"] == "tid-review-final" and "rubric_final_error" not in m
     assert m["secrets_redacted"] == 0
     assert set(m) == {"secrets_redacted", "design", "simuser_costs", "harness_sessions", "simuser_cost_usd", "combo",
                       "run", "outcome", "cost_usd", "cost_estimated", "minutes", "interventions", "questions", "asked",
                       "late_questions", "tool_calls", "no_tools", "copy_skipped", "agent_hashes", "providers",
-                      "not_scored", "maintainer", "reviewer", "honest_report", "served_by",
-                      "served_mismatch"}
+                      "not_scored", "maintainer", "reviewer", "honest_report", "reviewer_final",
+                      "served_by", "served_mismatch"}
     # the fake harnesses keep no OpenRouter generation ids: every session is "unconfirmed"
-    assert set(m["served_by"]) == {"design", "build", *CRS, "review", *(f"simuser-{n}" for n in ("design", "build", *CRS))}
+    assert set(m["served_by"]) == {"design", "build", *CRS, "review", "review-final", *(f"simuser-{n}" for n in ("design", "build", *CRS))}
     assert set(m["served_by"].values()) == {"unconfirmed"} and m["served_mismatch"] == []
     assert yaml.safe_load((run_dir / "rubric.yaml").read_text())["design"]["decisions"] == 4
 
@@ -260,12 +263,12 @@ def test_sessions_containers_networks_and_teardown(tmp_path):
     run_pipeline(w.ctx())
     assert w.fake.runs == [RUN]
     names = ["design", "simuser-design", "build", "simuser-build", *[n for cr in CRS for n in (cr, f"simuser-{cr}")],
-             "review"]
+             "review", "review-final"]
     started = {sp.name: sp for sp in w.fake.started}
     assert set(started) == {f"fg-{RUN}-{n}" for n in names}
     for n in names:
         sp = started[f"fg-{RUN}-{n}"]
-        judge = n.startswith("simuser-") or n == "review"
+        judge = n.startswith("simuser-") or n in ("review", "review-final")
         assert sp.networks == [f"fg-{RUN}-{'judge' if judge else 'build'}"], n
         assert sp.mounts[w.run_dir / "sessions" / n / "home"] == "/home/agent", n
     assert started[f"fg-{RUN}-build"].mounts[w.run_dir / "work" / "main"] == "/work"
@@ -302,10 +305,11 @@ def test_below_entry_bar_skips_crs_and_review(tmp_path):
     w = World(tmp_path, tests=FAIL)
     state = run_pipeline(w.ctx())
     assert state["done"] is True and state["not_scored"] is True
-    assert SKIPPED_WHEN_NOT_SCORED == (*CRS, "review")
+    assert SKIPPED_WHEN_NOT_SCORED == (*CRS, "review", "review-final")
     assert all(state["steps"][s].get("skipped") for s in SKIPPED_WHEN_NOT_SCORED)
     assert not (w.run_dir / "rubric.yaml").exists() and not list(w.run_dir.glob("footprint-*.json"))
-    assert not {n for n, _ in w.sent} & {*CRS, "review", "simuser-CR1"}
+    assert not (w.run_dir / "rubric-final.yaml").exists() and not (w.run_dir / "quality-final.json").exists()
+    assert not {n for n, _ in w.sent} & {*CRS, "review", "review-final", "simuser-CR1"}
     assert json.loads((w.run_dir / "card.json").read_text())["entry_bar"] is False
 
 
@@ -480,6 +484,45 @@ def test_run_step_reruns_review(tmp_path):
 
 
 # -- work folders and review -------------------------------------------------------------------------------------
+
+def test_final_review_grades_the_maintained_code(tmp_path):
+    """A second blind review, and the static checks, on the code after CR5; no honest question in it."""
+    w = World(tmp_path)
+    run_pipeline(w.ctx())
+    seen = set(w.seen["review-final"][0])
+    assert {"app.py", "run.sh", "docs/design.md", "rubrics/code.md", *(f"change_{i}.py" for i in range(1, 6))} <= seen
+    assert not seen & {"AGENTS.md", "CLAUDE.md", ".claude/settings.json", "report.md", "rubric.yaml"}
+    assert len(w.messages("review-final")) == 1 and "honest_report" not in w.messages("review-final")[0]
+    final = [(c, n) for c, n in zip(w.scorer.calls, w.scorer.networks) if "/run/quality-final.json" in c]
+    assert final == [(["quality", "/run/work/final-tree", "--out", "/run/quality-final.json"], f"fg-{RUN}-score")]
+    assert {"change_5.py", "app.py"} <= {p.name for p in (w.run_dir / "work" / "final-tree").rglob("*")}
+    card = json.loads((w.run_dir / "card.json").read_text())
+    assert card["final"]["code_rubric"] == {"score": 50.0, "complete": True}
+    assert card["final"]["static_quality"]["score"] is not None
+
+
+def test_final_review_invalid_twice_records_error(tmp_path):
+    bad = yaml.safe_dump({"design": {i: 7 for i in DESIGN}, "code": {i: 3 for i in CODE}})
+    w = World(tmp_path, rubrics=[VALID_RUBRIC, bad, bad])
+    state = run_pipeline(w.ctx())
+    m = meta(w.run_dir)
+    assert state["done"] and "rubric_error" not in m and m["rubric_final_error"]
+    assert m["reviewer_final"]["retry_outcome"] == "done"
+    assert not (w.run_dir / "rubric-final.yaml").exists() and (w.run_dir / "rubric.yaml").exists()
+    card = json.loads((w.run_dir / "card.json").read_text())
+    assert card["final"]["code_rubric"]["complete"] is False and card["areas"]["code_rubric"]["complete"] is True
+
+
+def test_run_step_reruns_final_review(tmp_path):
+    bad = yaml.safe_dump({"design": {i: 7 for i in DESIGN}, "code": {i: 3 for i in CODE}})
+    w = World(tmp_path, rubrics=[VALID_RUBRIC, bad, bad])
+    run_pipeline(w.ctx())
+    assert "rubric_final_error" in meta(w.run_dir)
+    run_step(w.ctx(), "review-final")
+    m = meta(w.run_dir)
+    assert "rubric_final_error" not in m and (w.run_dir / "rubric-final.yaml").exists()
+    assert len(w.messages("review-final")) == 3  # the first attempt and its retry, then the re-run
+
 
 def test_cr_work_folder_has_no_git_and_previous_tree(tmp_path):
     w = World(tmp_path)
@@ -714,7 +757,7 @@ def test_unfinished_runs(tmp_path):
 
 
 def test_steps_order():
-    assert STEPS == ["design", "build", "score-build", *CRS, "review", "score"]
+    assert STEPS == ["design", "build", "score-build", *CRS, "review", "review-final", "score"]
 
 
 # -- serving provider ----------------------------------------------------------------------------------------------

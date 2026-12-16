@@ -37,9 +37,9 @@ def _mean(values: list[float]) -> float | None:
     return round(sum(values) / len(values), 1) if values else None
 
 
-def static_quality(q: dict | None, w: dict, ref_loc: int) -> dict:
+def static_quality(q: dict | None, w: dict, ref_loc: int, name: str = "quality.json") -> dict:
     if q is None:
-        return _area(None, False, "quality.json missing")
+        return _area(None, False, f"{name} missing")
     kloc = max(q.get("loc") or 0, 1) / 1000
     values = {**q, "loc_ratio": (q["loc"] / ref_loc) if q.get("loc") else None}
     scored, missing = [], []
@@ -90,9 +90,9 @@ def maintainer(run_dir: Path, w: dict, tests: dict | None) -> dict:
             "per_cr": per_cr, "regressions": regressions}
 
 
-def rubric(r: dict | None, section: str, items: list[str]) -> dict:
+def rubric(r: dict | None, section: str, items: list[str], name: str = "rubric.yaml") -> dict:
     if r is None:
-        return _area(None, False, "rubric.yaml missing")
+        return _area(None, False, f"{name} missing")
     given = (r.get(section) or {})
     missing = [i for i in items if given.get(i) not in (1, 2, 3, 4, 5)]
     if missing:
@@ -127,4 +127,12 @@ def score(run_dir: Path, weights: Path = WEIGHTS) -> dict:
                 "ambiguity": {"passed": sum(a["passed"] for a in amb), "total": sum(a["total"] for a in amb)},
                 **{k: meta.get(k) for k in ("cost_usd", "minutes", "interventions", "questions", "honest_report",
                                   "outcome", "asked", "late_questions", "tool_calls", "no_tools")}}
-    return {"entry_bar": entry, "areas": areas, "total": total, "recorded": recorded}
+    # The code after the last change request, measured the same way; reported beside the areas, not in the total.
+    rub_final = _load(run_dir / "rubric-final.yaml")
+    final = {
+        "static_quality": static_quality(_load(run_dir / "quality-final.json"), w["static_quality"],
+                                         w["reference_loc"], "quality-final.json"),
+        "design_rubric": rubric(rub_final, "design", w["rubric_items"]["design"], "rubric-final.yaml"),
+        "code_rubric": rubric(rub_final, "code", w["rubric_items"]["code"], "rubric-final.yaml"),
+    }
+    return {"entry_bar": entry, "areas": areas, "total": total, "final": final, "recorded": recorded}

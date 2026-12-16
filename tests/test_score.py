@@ -23,7 +23,8 @@ def footprint_json(cr, src_lines=10, base_failed=(), startup_error=None):
             "base_failed": list(base_failed)}
 
 
-def make_run(tmp_path, name="run1", combo="frontier", base_passed=72, rubric=True, crs=CRS, quality=None, extra_meta=None):
+def make_run(tmp_path, name="run1", combo="frontier", base_passed=72, rubric=True, crs=CRS, quality=None, extra_meta=None,
+             final=False, final_quality=None, final_code=5):
     d = tmp_path / name
     d.mkdir()
     (d / "tests.json").write_text(json.dumps(_tests_json(base_passed)))
@@ -35,6 +36,12 @@ def make_run(tmp_path, name="run1", combo="frontier", base_passed=72, rubric=Tru
         (d / "rubric.yaml").write_text(yaml.safe_dump({
             "design": {k: 5 for k in ("decisions", "boundaries", "time_model", "consistency", "change_points", "testing")},
             "code": {k: 5 for k in ("dry", "srp", "kiss", "yagni", "extensibility", "errors", "naming", "testability")}}))
+    if final:
+        (d / "quality-final.json").write_text(json.dumps(final_quality or REF_QUALITY))
+        (d / "rubric-final.yaml").write_text(yaml.safe_dump({
+            "design": {k: 5 for k in ("decisions", "boundaries", "time_model", "consistency", "change_points", "testing")},
+            "code": {k: final_code for k in ("dry", "srp", "kiss", "yagni", "extensibility", "errors", "naming",
+                                             "testability")}}))
     (d / "meta.yaml").write_text(yaml.safe_dump({"combo": combo, "run": name, "cost_usd": 1.5, "minutes": 40,
                                                 **(extra_meta or {})}))
     return d
@@ -161,3 +168,26 @@ def test_stage1_cards_without_outcome_still_report(tmp_path):
     assert "Outcomes: 1 runs: 1 unknown" in md
     old = {**card, "recorded": {k: v for k, v in card["recorded"].items() if k != "outcome"}}
     assert "1 unknown" in report([old], baseline="frontier")
+
+
+def test_final_code_is_scored_apart_from_the_total(tmp_path):
+    card = score(make_run(tmp_path, final=True, final_code=3, final_quality={**REF_QUALITY, "dup_pct": 5.0}))
+    assert card["total"] == 100  # the build's scores only
+    assert card["final"]["code_rubric"] == {"score": 50.0, "complete": True}
+    assert card["final"]["design_rubric"]["score"] == 100
+    assert card["final"]["static_quality"]["score"] < 100
+
+
+def test_final_code_missing_is_incomplete_not_an_error(tmp_path):
+    card = score(make_run(tmp_path))
+    assert card["total"] == 100
+    assert card["final"]["code_rubric"] == {"score": None, "complete": False, "reason": "rubric-final.yaml missing"}
+    assert card["final"]["static_quality"]["reason"] == "quality-final.json missing"
+
+
+def test_report_shows_code_before_and_after_the_change_requests(tmp_path):
+    cards = [score(make_run(tmp_path, f"f{i}", "frontier", final=True, final_code=3)) for i in range(2)]
+    cards.append(score(make_run(tmp_path, "o1", "open")))  # an older run with no final review
+    after = report(cards, baseline="frontier").split("## After the change requests")[1]
+    assert "| frontier | 2 | 100.0 → 100.0 (+0.0) | 100.0 → 100.0 (+0.0) | 100.0 → 50.0 (−50.0) |" in after
+    assert "| open | 0 | n/a | n/a | n/a |" in after

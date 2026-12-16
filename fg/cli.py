@@ -246,7 +246,7 @@ def main(argv: list[str] | None = None) -> int:
     ib = im_sub.add_parser("build", help="build the images that are missing (agent, keyproxy, egress, scorer)")
     ib.add_argument("--only", choices=["agent", "keyproxy", "egress", "scorer"],
                     help="build just this image, even if it exists")
-    rn = sub.add_parser("run", help="run a combination end to end (design, build, change requests, review)")
+    rn = sub.add_parser("run", help="run a combination end to end (design, build, change requests, reviews)")
     rn.add_argument("--combo", required=True)
     rn.add_argument("--runs", type=int, default=3)
     rn.add_argument("--from-step")

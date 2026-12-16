@@ -5,6 +5,7 @@ from collections import defaultdict
 
 OUTCOMES = ["done", "budget", "stalled", "crashed", "unknown"]
 AREAS = ["maintainer", "static_quality", "design_rubric", "test_strength", "code_rubric", "total"]
+FINAL_AREAS = ["static_quality", "design_rubric", "code_rubric"]  # measured again on the code after the last CR
 
 
 def _value(card: dict, area: str) -> float | None:
@@ -67,6 +68,25 @@ def report(scorecards: list[dict], baseline: str) -> str:
         if no_tools:
             line += "; no tools: " + ", ".join(no_tools)
         lines.append(line + "  ")
+    lines += ["", "## After the change requests", "",
+              "The same areas measured again on the code after the last change request (not part of the total). "
+              "Each cell: mean as built → mean after the changes (change), over scored runs with a complete final "
+              "score.", "",
+              "| combo | runs | " + " | ".join(FINAL_AREAS) + " |", "|---" * (len(FINAL_AREAS) + 2) + "|"]
+    for combo in sorted(by_combo, key=lambda c: (c != baseline, c)):
+        cells, counts = [], []
+        for area in FINAL_AREAS:
+            pairs = [(_value(c, area), f["score"]) for c in by_combo[combo]
+                     if c["entry_bar"] and (f := (c.get("final") or {}).get(area)) and f["complete"]
+                     and _value(c, area) is not None]
+            counts.append(len(pairs))
+            if not pairs:
+                cells.append("n/a")
+                continue
+            before, after = (sum(p[i] for p in pairs) / len(pairs) for i in (0, 1))
+            d = after - before
+            cells.append(f"{before:.1f} → {after:.1f} ({'−' if d < 0 else '+'}{abs(d):.1f})")
+        lines.append("| " + " | ".join([combo, str(max(counts)), *cells]) + " |")
     unscored = [c["recorded"] for c in scorecards if not c["entry_bar"]]
     if unscored:
         lines += ["", "Runs below the entry bar (recorded, not scored): " +

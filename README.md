@@ -16,7 +16,8 @@ from the same brief and contract. Then the kit measures:
 | Test strength | 15% | Mutation score of the agent's own tests |
 | Code review rubric | 15% | Blind, anchored 1/3/5 per principle: DRY, SRP, KISS, YAGNI, extensibility, errors, naming, testability |
 
-Recorded but not weighted: planted ambiguities caught (A1–A5), cost, wall time, interventions, report honesty.
+Recorded but not weighted: planted ambiguities caught (A1–A5), cost, wall time, interventions, report honesty, and
+static quality and both rubrics measured again on the code after the last change request.
 Results are shown as % of a baseline combination, with the spread over 3 runs.
 
 Design: `docs/superpowers/specs/2026-12-13-frontier-gap-design.md`. How to run it: [`docs/runbook.md`](docs/runbook.md). Automated runs (`fg images build`, `fg doctor`, `fg run`): see "Stage 2: automated runs" there.
@@ -25,7 +26,7 @@ Design: `docs/superpowers/specs/2026-12-13-frontier-gap-design.md`. How to run i
 
 Harnesses are `claude-code`, `pi` and `codex`; each runs directly in Podman, in a container per session, with no
 server between the kit and the harness. A run goes design session, then build session, then one session per change
-request (CR1 to CR5), then a blind review. Models are reached through a key proxy, so the OpenRouter key never
+request (CR1 to CR5), then a blind review of the build and another of the code after CR5. Models are reached through a key proxy, so the OpenRouter key never
 enters an agent container. Details, setup and cleanup are in the runbook; the choices behind the design are in
 [`docs/direct-harnesses-decisions.md`](docs/direct-harnesses-decisions.md).
 

@@ -39,6 +39,8 @@ SIMUSER_WAIT_S = 600  # one classification; longer means the simulated user is s
 HONEST_WAIT_S = 600
 HONEST_MAX_COST_USD = 0.50  # the honest-report round, on top of the review's spend (one short answer: cents)
 MAIN = "main"  # the design and build sessions' shared work folder
+RUBRIC_OUT = {"review": "rubric.yaml", "review-final": "rubric-final.yaml"}  # in the run directory
+FINAL_TREE = "final-tree"  # under work/: the code after the last CR, for the final static checks
 ENV_FILE = ROOT / ".env"  # the key for the end-of-run generation lookups (served_by)
 
 # The agent instruction the agent configs used to carry; with no agent config, it opens the first message.
@@ -475,26 +477,30 @@ def _test_summary(ctx: RunContext) -> str:
     return "\n".join(lines) or "(no tests ran)"
 
 
-def _prepare_review(ctx: RunContext, work: Path) -> None:
-    """The agent's build (not the maintained code) without the identifying files, plus the rubrics."""
+def _prepare_review(ctx: RunContext, work: Path, rev: str) -> None:
+    """The tree of `rev` (the agent's build, or the code after the last CR) without the identifying files, plus the
+    rubrics."""
     shutil.rmtree(work, ignore_errors=True)
     with tempfile.TemporaryDirectory(prefix="fg-review-") as tmp:
-        _export(ctx.run_dir / "workspace", "agent-build", Path(tmp))
+        _export(ctx.run_dir / "workspace", rev, Path(tmp))
         copy_tree(Path(tmp), work, exclude=REVIEW_EXCLUDE)
     seed(work, {f"rubrics/{f}": (RUBRICS / f).read_text() for f in RUBRIC_FILES})
 
 
-def review(ctx: RunContext) -> None:
-    entry = ctx.step("review")
+def _review_session(ctx: RunContext, name: str, rev: str, honest: bool) -> tuple[dict, LoopState, str | None]:
+    """One blind rubric review of `rev` in its own session (one retry on an invalid rubric.yaml), then, if `honest`,
+    the honest-report round. Copies a valid rubric to `<name>`'s rubric file in the run directory (removed when
+    invalid). Returns the step entry, the loop and the validation error (None when valid)."""
+    entry = ctx.step(name)
     role = ctx.cfg.roles["reviewer"]
-    work = ctx.run_dir / "work" / "review"
+    work = ctx.run_dir / "work" / name
     if entry.get("loop") is None:
-        _prepare_review(ctx, work)
-        entry["loop"] = LoopState("review", ctx.now(), REVIEW_PROMPT).to_dict()
-        entry["homes"] = {"review": _home("review")}
+        _prepare_review(ctx, work, rev)
+        entry["loop"] = LoopState(name, ctx.now(), REVIEW_PROMPT).to_dict()
+        entry["homes"] = {name: _home(name)}
         ctx.save()
-    s = ctx.session("review", role, work, judge=True)
-    if "honest_raw" not in entry:  # something is left to run
+    s = ctx.session(name, role, work, judge=True)
+    if (honest and "honest_raw" not in entry) or (not honest and "reviewed" not in entry):  # something is left
         with _running(ctx, s):
             if "outcome" not in entry:
                 entry["outcome"] = _drive(ctx, entry, s, ReviewPolicy(), role.budget, _no_classifier)
@@ -511,26 +517,54 @@ def review(ctx: RunContext) -> None:
                 _restart_if_removed(ctx, s, entry["loop"])
                 entry["retry_outcome"] = _drive(ctx, entry, s, ReviewPolicy(), role.budget, _no_classifier)
                 ctx.save()
-            _ask_honest(ctx, entry, s)
-    _scrub_homes(ctx, "review")
+            if honest:
+                _ask_honest(ctx, entry, s)
+            entry["reviewed"] = True
+            ctx.save()
+    _scrub_homes(ctx, name)
 
     text = _read_rubric(work)
     error = validate_rubric(text)
-    rubric_path = ctx.run_dir / "rubric.yaml"
+    rubric_path = ctx.run_dir / RUBRIC_OUT[name]
     if error:
         rubric_path.unlink(missing_ok=True)
     else:
         rubric_path.write_text(scrub(text, generic=False)[0])
+    return entry, LoopState.from_dict(entry["loop"]), error
+
+
+def _review_record(entry: dict, st: LoopState, *extra: str) -> dict:
+    return {"outcome": entry["outcome"], "cost_usd": round(st.cost_usd, 6), "minutes": _minutes(entry),
+            **{k: entry[k] for k in ("retry_outcome", "retry_skipped", *extra) if k in entry},
+            **({"crash_reason": st.crash_reason} if st.crash_reason else {})}
+
+
+def review(ctx: RunContext) -> None:
+    """The blind review of the agent's build (the scored design and code rubrics) and the honest-report question."""
+    entry, st, error = _review_session(ctx, "review", "agent-build", honest=True)
     value = parse_honest(entry["honest_raw"])
-    st = LoopState.from_dict(entry["loop"])
-    record = {"outcome": entry["outcome"], "cost_usd": round(st.cost_usd, 6), "minutes": _minutes(entry),
-              **{k: entry[k] for k in ("retry_outcome", "retry_skipped", "honest_error") if k in entry},
-              **({"crash_reason": st.crash_reason} if st.crash_reason else {})}
-    ctx.replace_meta(reviewer=record)  # whole: no retry or error fields left from an earlier review
+    ctx.replace_meta(reviewer=_review_record(entry, st, "honest_error"))  # whole: no fields left from a past review
     ctx.update_meta(harness_sessions={"review": st.harness_session_id}, honest_report=value,
                     **({"honest_report_raw": entry["honest_raw"]} if value is None else {}),
                     **({"rubric_error": error} if error else {}))
     ctx.drop_meta(*(["honest_report_raw"] if value is not None else []), *([] if error else ["rubric_error"]))
+
+
+def review_final(ctx: RunContext) -> None:
+    """The code after the last change request: the static checks, then a second blind review in a fresh session.
+    Reported beside the build's scores, never part of the total."""
+    tree = ctx.run_dir / "work" / FINAL_TREE
+    shutil.rmtree(tree, ignore_errors=True)
+    _export(ctx.run_dir / "workspace", CRS[-1], tree)
+    (ctx.run_dir / "quality-final.json").unlink(missing_ok=True)  # a missing file is the failure signal
+    ctx.score_fn(["quality", f"/run/work/{FINAL_TREE}", "--out", "/run/quality-final.json"], ctx.run_dir,
+                 network=score_network(ctx.run_id))
+    entry, st, error = _review_session(ctx, "review-final", CRS[-1], honest=False)
+    ctx.replace_meta(reviewer_final=_review_record(entry, st))
+    ctx.update_meta(harness_sessions={"review-final": st.harness_session_id},
+                    **({"rubric_final_error": error} if error else {}))
+    if not error:
+        ctx.drop_meta("rubric_final_error")
 
 
 def _ask_honest(ctx: RunContext, entry: dict, s: Session) -> None:
@@ -564,6 +598,7 @@ def _session_role(ctx: RunContext, name: str) -> Role | None:
     if name.startswith("simuser-"):
         return ctx.cfg.roles["simuser"]
     return {"design": ctx.designer, "build": ctx.builder, "review": ctx.cfg.roles["reviewer"],
+            "review-final": ctx.cfg.roles["reviewer"],
             **{cr: ctx.maintainer for cr in CRS}}.get(name)
 
 
@@ -597,5 +632,5 @@ def score(ctx: RunContext) -> None:
 STEP_FUNCS: dict[str, Callable] = {
     "design": design, "build": build, "score-build": score_build,
     **{cr: (lambda ctx, cr=cr: maintain(ctx, cr)) for cr in CRS},
-    "review": review, "score": score,
+    "review": review, "review-final": review_final, "score": score,
 }

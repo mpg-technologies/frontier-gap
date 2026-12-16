@@ -89,7 +89,8 @@ says why (for example `rubric.yaml missing`, `not attempted: CR4, CR5`).
 ## Stage 2: automated runs
 
 `python -m fg run` drives a combination with no human in the loop: a design session, a build session, then one
-session per change request, a blind review and the scorecard. Sections 1-6 above remain the manual route. Each
+session per change request, a blind review of the build, a second blind review of the code after the last change
+request, and the scorecard. Sections 1-6 above remain the manual route. Each
 session is one harness (`claude-code`, `pi` or `codex`) running in its own Podman container; the kit starts it and
 sends one message at a time with `podman exec`. Decisions and measured findings behind this design are in
 [`direct-harnesses-decisions.md`](direct-harnesses-decisions.md).
@@ -128,7 +129,7 @@ sends one message at a time with `podman exec`. Decisions and measured findings 
 - **Egress proxy** (tinyproxy). Allows `pypi.org` and `files.pythonhosted.org` and nothing else, so the build can
   install packages. Web search and fetch tools are off for builders.
 - **Folders.** Each session works in a folder under `runs/<combo>/<n>/work/` mounted at `/work`: `main` is shared by
-  the design and build sessions, `CR1`..`CR5` and `review` get their own. Its harness home is under
+  the design and build sessions, `CR1`..`CR5`, `review` and `review-final` get their own. Its harness home is under
   `sessions/<name>/home/`. After each step the work folder is scrubbed and committed to `workspace/` with a tag
   (`agent-design`, `agent-build`, `CR1`..`CR5`); symlinks, large files and virtualenvs are skipped and recorded.
 - **Budgets.** Minutes and dollars per session, from `kit/eval/combos.yaml` (`defaults` for build, `design`,
@@ -149,12 +150,20 @@ uv run python -m fg run --combo pi-deepseek --runs 3
 ```
 
 `fg run` and `fg run-step` refuse (exit 2) when the key or any image is missing, before anything starts. Run
-steps, in order: `design`, `build`, `score-build`, `CR1` to `CR5`, `review`, `score`. Output goes to
+steps, in order: `design`, `build`, `score-build`, `CR1` to `CR5`, `review`, `review-final`, `score`. Output goes to
 `runs/<combo>/<n>/`. `--runs 3` means three new attempts: a failed run is never re-rolled.
 
 **Which model served it.** `meta.yaml` records `served_by` (per session, the upstream OpenRouter reports for a
 sample of its generations, looked up from the host at the end of the run) and `served_mismatch` (sessions served
 by anything other than their role's pin). `unconfirmed` means the lookup did not answer in time.
+
+**The code after the change requests.** `review-final` measures the code as it stands after CR5: the static
+checks (`quality-final.json`) and a second blind review in a fresh reviewer session, with the same rubrics and no
+honest-report question (`rubric-final.yaml`, `meta.yaml` `reviewer_final`). `card.json` puts these under `final`,
+beside the areas and never in the total; `fg report` shows them as "as built → after the changes". To add them to
+a run that finished before this step existed: `fg run-step runs/<combo>/<n> review-final --force`, then `fg
+run-step runs/<combo>/<n> score --force` (`--force` because `score` is already done; `run-step` re-runs only the step
+it names, so the build, the change requests and the first review are kept).
 
 **Resuming (kill-safe).** If the process dies (Ctrl-C, laptop sleep) or Podman goes away, the run is saved and `fg
 run` exits. Re-run the same command: unfinished runs of that combo resume first, on the same home and work folders,

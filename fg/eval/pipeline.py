@@ -1,4 +1,4 @@
-"""One run of the stage 2 pipeline (design → build → score-build → CR1…CR5 → review → score), resumable.
+"""One run of the stage 2 pipeline (design → build → score-build → CR1…CR5 → review → review-final → score), resumable.
 
 Each step records itself in ``state.json`` (written atomically). A step that drives a session keeps its turn-loop
 state there (harness session id, rounds, the message to send next), so a resumed run starts a new container on
@@ -28,9 +28,9 @@ from fg.harness.session import Harness
 from fg.harness.types import Session
 
 CRS = steps.CRS
-STEPS = ["design", "build", "score-build", *CRS, "review", "score"]
+STEPS = ["design", "build", "score-build", *CRS, "review", "review-final", "score"]
 RUNS = ROOT / "runs"
-SKIPPED_WHEN_NOT_SCORED = (*CRS, "review")
+SKIPPED_WHEN_NOT_SCORED = (*CRS, "review", "review-final")
 
 
 def atomic_write(path: Path, text: str) -> None:
@@ -201,6 +201,10 @@ def _reset(ctx: RunContext, names: list[str]) -> None:
             (ctx.run_dir / f"footprint-{name}.json").unlink(missing_ok=True)
         elif name == "review":
             shutil.rmtree(work / "review", ignore_errors=True)
+        elif name == "review-final":
+            shutil.rmtree(work / "review-final", ignore_errors=True)
+            shutil.rmtree(work / steps.FINAL_TREE, ignore_errors=True)
+            (ctx.run_dir / "quality-final.json").unlink(missing_ok=True)
     ctx.state["done"] = False
     ctx.save()
 

@@ -1,0 +1,58 @@
+"""Harness adapters: each builds its harness's command line, env and config files, and parses its JSON lines into
+the kit's normalised items (fg.harness.types). Parsers ignore event types they do not know."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Protocol
+
+from fg.eval.config import Price, Role
+from fg.harness.types import Session, error_item
+
+DUMMY_KEY = "dummy"  # the agent container's only key; the key proxy adds the real one
+KEYPROXY = "http://keyproxy/api"
+
+
+class Parser:
+    """State of one round's stream. ``session_cost_usd`` is the session's cost so far (this round included)."""
+
+    def __init__(self, prior_cost_usd: float, prices: dict[str, Price], model: str):
+        self.prices, self.model = prices, model
+        self.items: list[dict] = []
+        self.final_text = ""
+        self.session_cost_usd = prior_cost_usd
+        self.session_id: str | None = None
+        self.error: str | None = None
+        self.ended = False
+
+    def feed(self, event: dict) -> None:
+        raise NotImplementedError
+
+    def fail(self, message: str) -> None:
+        self.error = message
+        self.items.append(error_item(message))
+
+
+class Adapter(Protocol):
+    def write_config(self, home: Path, role: Role, prices: dict[str, Price]) -> str: ...
+    def env(self, role: Role) -> dict[str, str]: ...
+    def argv(self, s: Session, message: str) -> list[str]: ...
+    def parser(self, prior_cost_usd: float, prices: dict[str, Price], model: str) -> Parser: ...
+
+
+def as_json(value) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def block_text(content) -> str:
+    """Text of a content value that is a string or a list of {type: text, text} blocks."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text")
+    return "" if content is None else as_json(content)
+
+
+from fg.harness.adapters import claude_code, codex, pi  # noqa: E402  (they use the helpers above)
+
+ADAPTERS: dict[str, Adapter] = {"claude-code": claude_code.ADAPTER, "pi": pi.ADAPTER, "codex": codex.ADAPTER}

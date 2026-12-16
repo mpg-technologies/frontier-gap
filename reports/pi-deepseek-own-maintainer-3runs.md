@@ -1,5 +1,7 @@
 # Frontier Gap report (baseline: pi-deepseek)
 
+Run on the earlier transport (Omnigent) with a single build session; not comparable with runs under the direct-harness design.
+
 Each cell: mean ± half-range over scored runs, then % of the baseline mean.
 
 | combo | runs (scored) | maintainer | static_quality | design_rubric | test_strength | code_rubric | total | cost $ | minutes |

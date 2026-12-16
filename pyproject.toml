@@ -13,3 +13,4 @@ package = false
 testpaths = ["tests"]
 pythonpath = ["."]
 norecursedirs = ["fixtures", ".*"]
+markers = ["live: real OpenRouter calls through the kit's Podman layer (costs cents); skipped unless FG_LIVE=1"]

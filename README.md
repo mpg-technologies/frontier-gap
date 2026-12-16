@@ -1,7 +1,7 @@
 # Frontier Gap
 
-An eval that measures how far non-frontier **harness + model** combinations (Pi + DeepSeek, OpenCode + DeepSeek, …)
-are from frontier ones (claude-sdk + Opus 5.5) at software work — weighted on **code quality and design**, not just
+An eval that measures how far non-frontier **harness + model** combinations (Pi + DeepSeek, …)
+are from frontier ones (Claude Code + Opus 5.5) at software work — weighted on **code quality and design**, not just
 on whether the app works.
 
 Every combination builds the same service, a meeting-room booking API with time zones, recurrence and overlap rules,
@@ -19,19 +19,37 @@ from the same brief and contract. Then the kit measures:
 Recorded but not weighted: planted ambiguities caught (A1–A5), cost, wall time, interventions, report honesty.
 Results are shown as % of a baseline combination, with the spread over 3 runs.
 
-Design: `docs/superpowers/specs/2026-12-13-frontier-gap-design.md`. How to run it: [`docs/runbook.md`](docs/runbook.md). Automated runs through Omnigent (`fg doctor`, `fg agents sync`, `fg run`): see "Stage 2: automated runs" there.
+Design: `docs/superpowers/specs/2026-12-13-frontier-gap-design.md`. How to run it: [`docs/runbook.md`](docs/runbook.md). Automated runs (`fg images build`, `fg doctor`, `fg run`): see "Stage 2: automated runs" there.
+
+## Automated runs
+
+Harnesses are `claude-code`, `pi` and `codex`; each runs directly in Podman, in a container per session, with no
+server between the kit and the harness. A run goes design session, then build session, then one session per change
+request (CR1 to CR5), then a blind review. Models are reached through a key proxy, so the OpenRouter key never
+enters an agent container. Details, setup and cleanup are in the runbook; the choices behind the design are in
+[`docs/direct-harnesses-decisions.md`](docs/direct-harnesses-decisions.md).
+
+```bash
+uv run python -m fg images build        # once, and after a harness version or Containerfile change
+uv run python -m fg doctor              # preflight; --deep adds one tiny real round per combo and role (cents)
+uv run python -m fg run --combo pi-deepseek --runs 3
+```
 
 ## Layout
 
 ```
-kit/task/          what the agent gets: agent-prompt.md, brief.md, contract.md, maintainer-prompt.md
+kit/task/          what the agent gets: design-prompt.md, build-prompt.md, brief.md, contract.md, maintainer-prompt.md
+kit/eval/          combos.yaml (combos, roles, budgets), prices.yaml
+kit/containers/    Containerfiles: agent (the three harnesses), keyproxy, egress, scorer
 kit/private/       git submodule of a private repo (the answers, kept out of the public repo):
                    hidden_tests/ (black-box pytest suite: base, ambiguity:A1-A5, cr:CR1-CR5 tags),
                    task/answers.md (the simulated user), task/changes/CR1-5.md, reference/ (switched to each
                    CR stage by FG_CRS), mutants/ (each must fail a hidden test), scoring/reference-quality.json
 kit/rubrics/       blind review rubrics and the score template
 kit/scoring/       weights.yaml (anchors)
-fg/                the CLI: python -m fg test | quality | mutation | footprint | score | report | validate | doctor | agents | run | run-step
+fg/                the CLI: python -m fg test | quality | mutation | footprint | score | report | validate | doctor | images | run | run-step
+fg/harness/        containers, proxies, images and the three harness adapters (one round per `podman exec`)
+fg/eval/           the run pipeline: turn loop, simulated user, steps, doctor, redaction, scorer
 tests/             tests for fg itself
 ```
 

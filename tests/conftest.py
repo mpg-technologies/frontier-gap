@@ -6,10 +6,19 @@ from pathlib import Path
 import pytest
 
 import fg
-from fg.omnigent import doctor, simuser, steps
+import httpx
+
+from fg.eval import doctor, served, simuser, steps
 
 FIXTURE_PRIVATE = Path(__file__).parent / "fixtures" / "private"
 needs_private = pytest.mark.skipif(not fg.has_private(), reason=fg.PRIVATE_MISSING)
+
+
+@pytest.fixture(autouse=True)
+def no_generation_lookups(monkeypatch):
+    """The score step looks generations up on OpenRouter; tests answer "not found" offline, without waiting."""
+    monkeypatch.setattr(served, "TRANSPORT", httpx.MockTransport(lambda r: httpx.Response(404)))
+    monkeypatch.setattr(served, "WAIT_S", 0.0)
 
 
 @pytest.fixture(autouse=True)

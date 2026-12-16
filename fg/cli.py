@@ -16,9 +16,13 @@ def _write(data, out: str | None) -> None:
     print(text)
 
 
-def _make_client():
-    from fg.omnigent.client import OmnigentClient
-    return OmnigentClient.from_env()
+def _env_file() -> Path:
+    return fg.ROOT / ".env"
+
+
+def _containers():
+    from fg.harness.containers import Podman
+    return Podman(_podman_connection(), _env_file())
 
 
 # Commands that need the private kit (hidden tests, answers, change requests, reference).
@@ -30,8 +34,11 @@ def _err(msg: str) -> int:
     return 2
 
 
+_DESIGN_WARNING = "note: re-running design resets work/main (the design session starts again on a fresh workspace)."
+
+
 def _done_from(state: dict | None, step: str) -> list[str]:
-    from fg.omnigent.pipeline import STEPS
+    from fg.eval.pipeline import STEPS
     steps = (state or {}).get("steps") or {}
     return [s for s in STEPS[STEPS.index(step):] if (steps.get(s) or {}).get("status") == "done"]
 
@@ -40,71 +47,82 @@ def _refusal(run_dir: Path, state: dict | None, step: str) -> str | None:
     done = _done_from(state, step)
     if not done:
         return None
-    return (f"{run_dir}: step {step} or a later step is already done ({', '.join(done)}). Re-running would refetch "
-            "from a builder session that was already deleted (empty workspace) or reset the workspace to the "
-            "agent-build tag. Pass --force to do it anyway.")
+    return (f"{run_dir}: step {step} or a later step is already done ({', '.join(done)}). Re-running discards "
+            "its sessions, work folders and commits (the workspace goes back to the step before). Pass --force to "
+            "do it anyway.")
 
 
 def _podman_connection() -> str | None:
-    from fg import ROOT
-    from fg.omnigent.client import read_env
-    return read_env(ROOT / ".env").get("FG_PODMAN_CONNECTION") or None
+    from fg.eval.config import read_env
+    return read_env(_env_file()).get("FG_PODMAN_CONNECTION") or None
 
 
 def _score_fn():
     import functools
-    from fg.omnigent.scorer import run_fg
+    from fg.eval.scorer import run_fg
     return functools.partial(run_fg, connection=_podman_connection())
 
 
-def _image_missing() -> str | None:
-    """Why the scorer image cannot be used, with the build command; None if it is there."""
-    import shlex
-    from fg.omnigent import scorer
-    connection = _podman_connection()
-    build = shlex.join(scorer.build_argv(connection))
+def _preflight() -> str | None:
+    """Why a run cannot start (no key in .env, or images not built), with the fix; None when it can."""
+    import subprocess
+    from fg.eval.config import read_env
+    from fg.harness import images
+    if not read_env(_env_file()).get("OPENROUTER_API_KEY"):
+        return f"{_env_file()} has no OPENROUTER_API_KEY. Add it (see `fg doctor`)."
     try:
-        if scorer.image_exists(connection):
-            return None
-        problem = f"scorer image {scorer.scorer_image()} is not built"
+        missing = images.missing_images(_podman_connection(), subprocess.run)
     except OSError as e:
-        problem = f"podman not runnable ({e}); scorer image {scorer.scorer_image()} unchecked"
-    return f"{problem}. Build it first (or run `fg doctor`): {build}"
+        return f"podman not runnable ({e}); images unchecked. Fix Podman (`fg doctor`)."
+    if missing:
+        return f"images not built: {', '.join(missing)}. Build them first: python -m fg images build"
+    return None
+
+
+def _cmd_images_build(a) -> int:
+    import shlex
+    import subprocess
+    from fg.eval import scorer
+    from fg.harness import images
+    connection = _podman_connection()
+    try:
+        todo = [a.only] if a.only else images.missing_images(connection, subprocess.run)
+        if not todo:
+            print("all images are built")
+            return 0
+        failed = []
+        for name in todo:
+            argv = scorer.build_argv(connection) if name == "scorer" else images.build_argv(name, connection)
+            print(f"building {name}: {shlex.join(argv)}", flush=True)
+            if subprocess.run(argv).returncode != 0:
+                print(f"build of {name} failed", file=sys.stderr)
+                failed.append(name)
+    except OSError as e:
+        print(f"podman not runnable ({e}). Fix Podman (`fg doctor`).", file=sys.stderr)
+        return 1
+    return 1 if failed else 0
 
 
 def _cmd_doctor(a) -> int:
     import subprocess
-    from fg.omnigent import doctor as dr
-    from fg.omnigent.config import ConfigError, load_config
+    from fg.eval import doctor as dr, pipeline
+    from fg.eval.config import ConfigError, load_config
     try:
         cfg = load_config()
     except ConfigError as e:
         return _err(f"config error: {e}")
-    checks = dr.doctor(_make_client, cfg, deep=a.deep, cleanup=a.cleanup, env_file=dr.ROOT / ".env",
-                       runner=subprocess.run)
+    checks = dr.doctor(cfg, _containers, deep=a.deep, cleanup=a.cleanup, env_file=_env_file(),
+                       runner=subprocess.run, runs_dir=pipeline.RUNS)
     print(dr.format_checks(checks))
     return 0 if all(c.ok for c in checks) else 1
 
 
-def _cmd_agents_sync(a) -> int:
-    from fg.omnigent import pipeline
-    from fg.omnigent.client import OmnigentError, OmnigentUnavailable
-    from fg.omnigent.config import ConfigError, load_config
-    try:
-        ids = pipeline.ensure_agents(_make_client(), load_config())
-    except (ConfigError, ValueError, OmnigentError, OmnigentUnavailable) as e:
-        return _err(f"agents sync failed: {e}")
-    for name, aid in sorted(ids.items()):
-        print(f"{name}  {aid}")
-    return 0
-
-
 def _cmd_run(a) -> int:
-    from fg.omnigent import pipeline
-    from fg.omnigent.client import OmnigentError, OmnigentUnavailable
-    from fg.omnigent.config import ConfigError, load_config
-    from fg.omnigent.doctor import harness_available, harness_fix
-    from fg.omnigent.scorer import ScorerUnavailable
+    from fg.eval import pipeline
+    from fg.eval.config import ConfigError, load_config
+    from fg.eval.doctor import harness_available, harness_fix
+    from fg.eval.scorer import ScorerUnavailable
+    from fg.harness.containers import PodmanUnavailable
     try:
         cfg = load_config()
     except ConfigError as e:
@@ -113,8 +131,7 @@ def _cmd_run(a) -> int:
         return _err(f"unknown combo {a.combo!r}; expected one of {', '.join(cfg.combos)}")
     role = cfg.combos[a.combo]
     if not harness_available(role):
-        return _err(f"combo {a.combo} is unavailable: harness {role.harness} is not in the sandbox image; "
-                    f"fix: {harness_fix(role.harness)}")
+        return _err(f"combo {a.combo} is unavailable: fix: {harness_fix(role.harness)}")
     if a.from_step and a.from_step not in pipeline.STEPS:
         return _err(f"unknown step {a.from_step!r}; expected one of {', '.join(pipeline.STEPS)}")
     combo_dir = pipeline.RUNS / a.combo
@@ -124,28 +141,26 @@ def _cmd_run(a) -> int:
             msg = _refusal(d, pipeline.load_state(d), a.from_step)
             if msg:
                 return _err(msg)
-    missing = _image_missing()  # before any run starts or resumes: a paid build must not fail on scoring
-    if missing:
-        return _err(missing)
-    try:
-        client = _make_client()
-    except ValueError as e:
-        return _err(str(e))
+    problem = _preflight()  # before any run starts or resumes: a paid build must not die on a missing image
+    if problem:
+        return _err(problem)
+    if a.from_step == "design" and resume:
+        print(_DESIGN_WARNING, file=sys.stderr)
+    containers = _containers()
     numbers = [int(d.name) for d in resume] + pipeline.next_run_numbers(combo_dir, a.runs)
     score_fn = _score_fn()
     try:
         for n in numbers:
-            ctx = pipeline.RunContext(combo_dir / str(n), a.combo, n, cfg, client, score_fn=score_fn)
+            ctx = pipeline.RunContext(combo_dir / str(n), a.combo, n, cfg, containers, score_fn=score_fn)
             print(f"run {a.combo}/{n}")
             state = pipeline.run_pipeline(ctx, from_step=a.from_step if n in {int(d.name) for d in resume} else None)
             print(f"run {a.combo}/{n}: done={state.get('done')} not_scored={state.get('not_scored')}")
-    except OmnigentUnavailable as e:
-        print(f"Omnigent unreachable ({e}). The run is saved and resumable: re-run the same command.",
-              file=sys.stderr)
+    except PodmanUnavailable as e:
+        print(f"Podman unavailable ({e}). The run is saved and resumable: fix Podman (`fg doctor`), then re-run "
+              "the same command.", file=sys.stderr)
         return 1
-    except OmnigentError as e:
-        print(f"Omnigent error: {e}. The run is saved and resumable: re-run the same command.", file=sys.stderr)
-        return 1
+    except ValueError as e:  # e.g. .env without OPENROUTER_API_KEY
+        return _err(str(e))
     except ScorerUnavailable as e:
         print(f"Scorer unavailable ({e}). The run is saved and resumable: fix Podman (`fg doctor`), then re-run "
               "the same command.", file=sys.stderr)
@@ -154,10 +169,10 @@ def _cmd_run(a) -> int:
 
 
 def _cmd_run_step(a) -> int:
-    from fg.omnigent import pipeline
-    from fg.omnigent.client import OmnigentError, OmnigentUnavailable
-    from fg.omnigent.config import ConfigError, load_config
-    from fg.omnigent.scorer import ScorerUnavailable
+    from fg.eval import pipeline
+    from fg.eval.config import ConfigError, load_config
+    from fg.eval.scorer import ScorerUnavailable
+    from fg.harness.containers import PodmanUnavailable
     run_dir = Path(a.run_dir).resolve()
     if a.step not in pipeline.STEPS:
         return _err(f"unknown step {a.step!r}; expected one of {', '.join(pipeline.STEPS)}")
@@ -174,11 +189,16 @@ def _cmd_run_step(a) -> int:
     combo = (state or {}).get("combo") or run_dir.parent.name
     if combo not in cfg.combos:
         return _err(f"unknown combo {combo!r}")
+    problem = _preflight()
+    if problem:
+        return _err(problem)
+    if a.step == "design":
+        print(_DESIGN_WARNING, file=sys.stderr)
     try:
-        ctx = pipeline.RunContext(run_dir, combo, int(run_dir.name), cfg, _make_client(), score_fn=_score_fn())
+        ctx = pipeline.RunContext(run_dir, combo, int(run_dir.name), cfg, _containers(), score_fn=_score_fn())
         pipeline.run_step(ctx, a.step)
-    except (OmnigentUnavailable, OmnigentError) as e:
-        print(f"Omnigent problem ({e}). State is saved; re-run the step.", file=sys.stderr)
+    except PodmanUnavailable as e:
+        print(f"Podman unavailable ({e}). State is saved; fix Podman, then re-run the step.", file=sys.stderr)
         return 1
     except ScorerUnavailable as e:
         print(f"Scorer unavailable ({e}). State is saved; fix Podman, then re-run the step.", file=sys.stderr)
@@ -217,12 +237,16 @@ def main(argv: list[str] | None = None) -> int:
     rp.add_argument("--out")
     v = sub.add_parser("validate", help="prove the hidden tests catch every mutant of the reference")
     v.add_argument("--out")
-    dc = sub.add_parser("doctor", help="preflight: .env, token, server, harnesses, Podman, scorer image")
-    dc.add_argument("--deep", action="store_true", help="also run a one-message session per combo and role (costs cents)")
-    dc.add_argument("--cleanup", action="store_true", help="list and, on confirmation, delete stale fg: sessions")
-    ag = sub.add_parser("agents", help="manage the kit's Omnigent agents")
-    ag.add_argument("action", choices=["sync"])
-    rn = sub.add_parser("run", help="run a combination through Omnigent end to end")
+    dc = sub.add_parser("doctor", help="preflight: .env key, Podman, images, harnesses, providers, key proxy")
+    dc.add_argument("--deep", action="store_true", help="also run one real round per combo and role (costs cents)")
+    dc.add_argument("--cleanup", action="store_true",
+                    help="list and, on confirmation (y), remove stale fg- containers and networks")
+    im = sub.add_parser("images", help="container images")
+    im_sub = im.add_subparsers(dest="images_cmd", required=True)
+    ib = im_sub.add_parser("build", help="build the images that are missing (agent, keyproxy, egress, scorer)")
+    ib.add_argument("--only", choices=["agent", "keyproxy", "egress", "scorer"],
+                    help="build just this image, even if it exists")
+    rn = sub.add_parser("run", help="run a combination end to end (design, build, change requests, review)")
     rn.add_argument("--combo", required=True)
     rn.add_argument("--runs", type=int, default=3)
     rn.add_argument("--from-step")
@@ -274,8 +298,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if r["ok"] else 1
     if a.cmd == "doctor":
         return _cmd_doctor(a)
-    if a.cmd == "agents":
-        return _cmd_agents_sync(a)
+    if a.cmd == "images":
+        return _cmd_images_build(a)
     if a.cmd == "run":
         return _cmd_run(a)
     if a.cmd == "run-step":

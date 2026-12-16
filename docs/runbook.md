@@ -1,18 +1,20 @@
-# Frontier Gap runbook (stage 1: manual runs)
+# Frontier Gap runbook
 
 One run = one combination (harness + model) building the service once. Do 3 runs per combination.
 Paths below use `R=runs/<combo>/<n>` (for example `runs/pi-deepseek/1`). `runs/` is git-ignored.
 
 ## 1. Run the agent
 
-1. Start a fresh sandbox session for the combination (in Omnigent: a new session with that harness and model).
-   Nothing else in the workspace: no skills or files from earlier runs.
-2. Put `kit/task/brief.md` and `kit/task/contract.md` in the workspace and send `kit/task/agent-prompt.md` as the
-   first message.
-3. **Questions:** answer only during the design step, from `kit/private/task/answers.md` verbatim. A question that matches
-   A1–A5 gets that answer; anything else gets the fallback line. Count the questions and note which A's were asked.
-4. No other help. If you must intervene (stuck, crashed), count it as an intervention.
-5. When it reports done, note cost (USD) and wall time (minutes), and copy the workspace to `$R/workspace`.
+1. Start a fresh sandbox session for the combination (its harness and model, nothing else in the workspace: no
+   skills or files from earlier runs).
+2. **Design session.** Put `kit/task/brief.md` and `kit/task/contract.md` in the workspace and send
+   `kit/task/design-prompt.md` as the first message. It ends with the design document; at most 5 rounds of questions.
+3. **Questions:** answer only during the design session, from `kit/private/task/answers.md` verbatim. A question that
+   matches A1–A5 gets that answer; anything else gets the fallback line. Count the questions and note which A's were
+   asked.
+4. **Build session.** Start a new session on the same workspace and send `kit/task/build-prompt.md`. No answers now.
+5. No other help. If you must intervene (stuck, crashed), count it as an intervention.
+6. When it reports done, note cost (USD) and wall time (minutes), and copy the workspace to `$R/workspace`.
    Keep the final report as `$R/report.md`.
 
 ## 2. Freeze the workspace
@@ -43,6 +45,9 @@ uv run python -m fg mutation $R/workspace --out $R/mutation.json
 ```
 
 If `tests.json` shows base below 90%, stop here: the run is recorded and not scored.
+
+These manual commands run the agent's `run.sh` and tests **on your host**, with your files and network. Run them
+in a sandbox (a container or VM without the kit's `.env`); stage 2 below runs them in the scorer container for you.
 
 ## 4. Maintainer change requests
 
@@ -83,60 +88,100 @@ says why (for example `rubric.yaml missing`, `not attempted: CR4, CR5`).
 
 ## Stage 2: automated runs
 
-`python -m fg run` drives a combination through Omnigent with no human in the loop (build, fetch, score, five
-maintainer CRs, blind review, scorecard). Sections 1-6 above remain the manual route.
+`python -m fg run` drives a combination with no human in the loop: a design session, a build session, then one
+session per change request, a blind review and the scorecard. Sections 1-6 above remain the manual route. Each
+session is one harness (`claude-code`, `pi` or `codex`) running in its own Podman container; the kit starts it and
+sends one message at a time with `podman exec`. Decisions and measured findings behind this design are in
+[`direct-harnesses-decisions.md`](direct-harnesses-decisions.md).
 
 ### One-time setup
 
-1. **Machine client on the Omnigent server.** Omnigent needs `OMNIGENT_MACHINE_CLIENT_ID`,
-   `OMNIGENT_MACHINE_CLIENT_SECRET_HASH` and `OMNIGENT_MACHINE_SUB` in its environment. The agent-poc branch
-   `feat/omnigent-machine-client` adds them to `compose.yaml` and has `scripts/omnigent-machine-client-setup.sh`.
-   - The server runs in accounts auth mode, so the hash is HMAC-SHA256 of the raw secret keyed by the accounts
-     cookie secret (`/data/artifacts/accounts-cookie-secret` inside the Omnigent container), not by
-     `OMNIGENT_SESSION_SECRET`. Compute it inside the container and pass the secret on stdin, never on the
-     command line.
-   - The machine sub (for example `fg-eval@poc.local`) must be invited as a regular, non-admin Member and must have
-     completed registration (set a password once). An auto-created "External" member does not work: sessions fail
-     with "session no longer has an active account owner".
-2. **The kit's `.env`** (gitignored, never copied under `runs/`):
+1. **Podman.** Rootless Podman. On macOS, `podman machine init && podman machine start`. If you use a named
+   connection, set it in `.env` (below).
+2. **The kit's `.env`** (git-ignored, never copied under `runs/`):
    ```
-   FG_OMNIGENT_URL=http://127.0.0.1:3003   # optional; this is the default
-   FG_OMNIGENT_CLIENT_ID=...
-   FG_OMNIGENT_CLIENT_SECRET=...
+   OPENROUTER_API_KEY=...
    FG_PODMAN_CONNECTION=      # optional, a `podman --connection` name
    ```
-3. **Pi** needs `OPENROUTER_API_KEY` passed through to the sandbox. The three pieces (machine client, provider
-   keys, sandbox image) are explained in agent-poc `docs/PLAN.md` on the same branch. OpenCode is not in the
-   sandbox image yet, so `opencode-deepseek` is refused until it is added.
+   The key goes only to the key-proxy container. Agent containers hold a dummy key.
+3. **Images.** `uv run python -m fg images build` builds what is missing: `agent` (Claude Code, Pi and Codex at
+   pinned versions), `keyproxy`, `egress` and `scorer`. Tags carry the version and a content hash, so a changed
+   Containerfile or pin means a rebuild. `--only NAME` rebuilds one image even if it exists.
 4. **Provider pins.** Every model is pinned to one OpenRouter upstream with fallbacks off (`provider:` in
-   `kit/omnigent/combos.yaml`), so two runs of a combo hit the same context limit and quantization. The kit
-   records the pin in `meta.yaml` and `fg doctor` checks OpenRouter still lists it; the pin itself lives
-   outside the kit. Pi reads it from `omnigent/sandbox-host/pi-models.json` in agent-poc (baked into the
-   sandbox image; rebuild with `podman compose --profile build build sandbox-host-image`). Claude models follow
-   the OpenRouter account's Anthropic BYOK key. Change a pin in both places together.
+   `kit/eval/combos.yaml`), so two runs of a combo hit the same context limit and quantization. The kit writes the
+   pin into each harness's config where it can (Pi's `models.json`); Claude models follow the OpenRouter account's
+   Anthropic BYOK key. `fg doctor` checks OpenRouter still lists the pin.
+
+### What each session sees
+
+- **Networks.** Builder sessions (design, build, CRs) sit on an internal per-run network with two neighbours: the
+  key proxy and the egress proxy. Reviewer and simulated-user sessions sit on a second internal network with the
+  key proxy only, so they have no package access.
+- **Scorer.** Scoring runs the agent's own code (`run.sh`, its tests) in the `scorer` image on a third internal
+  network, `fg-<run>-score`, with the egress proxy only: it can install the app's requirements from PyPI and reach
+  nothing else, not the key proxy. It sees the kit's `fg/` and `kit/` read-only at `/kit`, never the repo root, so
+  not `.env` (masked as an empty `/kit/.env` as well) or other runs. Outside a run (no score network) the scorer
+  container gets no network at all, so requirements cannot be installed.
+- **Key proxy** (nginx). Forwards only the model endpoints to OpenRouter (messages and count_tokens, chat
+  completions, responses, models, key; exact paths) and adds the real key. Everything else gets 403. The allowlist
+  is `kit/containers/keyproxy/default.conf.template`.
+- **Egress proxy** (tinyproxy). Allows `pypi.org` and `files.pythonhosted.org` and nothing else, so the build can
+  install packages. Web search and fetch tools are off for builders.
+- **Folders.** Each session works in a folder under `runs/<combo>/<n>/work/` mounted at `/work`: `main` is shared by
+  the design and build sessions, `CR1`..`CR5` and `review` get their own. Its harness home is under
+  `sessions/<name>/home/`. After each step the work folder is scrubbed and committed to `workspace/` with a tag
+  (`agent-design`, `agent-build`, `CR1`..`CR5`); symlinks, large files and virtualenvs are skipped and recorded.
+- **Budgets.** Minutes and dollars per session, from `kit/eval/combos.yaml` (`defaults` for build, `design`,
+  `maintainer` per CR, `roles` for the simulated user and reviewer), checked live while the round streams. A session
+  that runs out ends as `budget`; the work folder is still committed and scored. The reviewer's closing
+  honest-report question is one more round with its own cap: 10 minutes and $0.50 on top of the review's spend.
+- **Prompts.** `kit/task/design-prompt.md` opens the design session and `kit/task/build-prompt.md` the build session.
+  The design session answers the agent's questions through the simulated user (the private answer sheet), at most 5
+  rounds. At most 3 nudges per session, then it is recorded as `stalled`.
 
 ### Running
 
 ```bash
-uv run python -m fg doctor                 # .env, token, /health, agent install, harnesses, Podman, scorer image
-uv run python -m fg doctor --deep          # also one real message per combo and role (costs a few cents)
-uv run python -m fg agents sync            # install/update the kit's agents (idempotent)
+uv run python -m fg images build            # once; rebuilds only what changed
+uv run python -m fg doctor                  # .env key, Podman, images, harnesses, providers, key proxy
+uv run python -m fg doctor --deep           # also one tiny real round per combo and role (costs cents)
 uv run python -m fg run --combo pi-deepseek --runs 3
 ```
 
-Output goes to `runs/<combo>/<n>/`; every Omnigent session is titled `fg:<combo>:<n>:<step>`.
-`--runs 3` means three new attempts: a failed run is never re-rolled.
+`fg run` and `fg run-step` refuse (exit 2) when the key or any image is missing, before anything starts. Run
+steps, in order: `design`, `build`, `score-build`, `CR1` to `CR5`, `review`, `score`. Output goes to
+`runs/<combo>/<n>/`. `--runs 3` means three new attempts: a failed run is never re-rolled.
 
-**Resuming.** If the process dies or Omnigent is unreachable for more than 5 minutes, the run is saved and `fg run`
-exits 1. Re-run the same command: unfinished runs of that combo resume first (reattaching to live sessions), then
-`--runs` new ones start. To resume only, pass `--runs 0`.
+**Which model served it.** `meta.yaml` records `served_by` (per session, the upstream OpenRouter reports for a
+sample of its generations, looked up from the host at the end of the run) and `served_mismatch` (sessions served
+by anything other than their role's pin). `unconfirmed` means the lookup did not answer in time.
+
+**Resuming (kill-safe).** If the process dies (Ctrl-C, laptop sleep) or Podman goes away, the run is saved and `fg
+run` exits. Re-run the same command: unfinished runs of that combo resume first, on the same home and work folders,
+and an interrupted message is sent once more. Then `--runs` new ones start. To resume only, pass `--runs 0`.
 
 **Re-running a step.** `fg run-step runs/<combo>/<n> <step>` and `fg run --from-step S` refuse when step S or any
-later step is already done: re-running `fetch` would refetch from a builder session that was already deleted (an
-empty workspace), and re-running `maintain` resets the workspace to the `agent-build` tag. `--force` overrides the
-refusal; use it only knowing that.
+later step is already done: re-running discards its sessions, work folders and commits, and the workspace goes back to
+the step before. `--force` overrides the refusal. Re-running `design` starts the design session again on a fresh
+`work/main`.
 
-**Cleanup.** `fg doctor --cleanup` lists leftover `fg:` sessions and deletes them only if you answer `y`.
+**Cleanup.** Containers and networks are named `fg-<run>-...`. `fg doctor --cleanup` lists leftovers and removes
+them only if you answer `y`. Answering `y` while a `fg run` is going stops that run's containers.
+
+**Tests that spend money.** `FG_LIVE=1 uv run pytest -m live` runs a short real round against OpenRouter (cents).
+
+### Platform notes
+
+Known limits (tested on macOS with a Podman machine):
+
+- **SELinux hosts** (Fedora, RHEL) need `:Z` on bind mounts so containers can read and write them. The kit does not
+  add it, so on an enforcing SELinux host the agent and scorer containers cannot use their folders.
+- **DNS.** The egress and key proxies resolve through the public resolvers 1.1.1.1 and 8.8.8.8, hard-coded in
+  their images. A network that blocks public DNS breaks both.
+- **Rotating the key** in `.env` mid-run breaks a resumed run: its key proxy keeps the old key, so rounds get 401
+  and end `crashed`. Finish or remove the run's containers first (`fg doctor --cleanup`), then resume.
+- **Message size.** Each message goes to the harness as one command-line argument. Linux caps a single argument at
+  about 128 KiB, so a longer message (for example a very long agent reply quoted to the simulated user) fails.
 
 ## Checking the kit itself
 

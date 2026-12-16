@@ -1,0 +1,13 @@
+{"fg_fixture":{"round":1,"argv":["codex","exec","--json","--skip-git-repo-check","Create hello.txt containing the word kiwi, then reply DONE."]}}
+{"type":"thread.started","thread_id":"01a27b44-70ce-79e0-866f-653845c15625"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I’ll create `hello.txt` with `kiwi`.","phase":"commentary"}}
+{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/bin/bash -lc \"printf 'kiwi\\\\n' > hello.txt && cat hello.txt\"","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"/bin/bash -lc \"printf 'kiwi\\\\n' > hello.txt && cat hello.txt\"","aggregated_output":"kiwi\n","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"DONE","phase":"final_answer"}}
+{"type":"turn.completed","usage":{"input_tokens":20401,"cached_input_tokens":10139,"cache_write_input_tokens":10256,"output_tokens":64,"reasoning_output_tokens":0}}
+{"fg_fixture":{"round":2,"argv":["codex","exec","resume","--json","--skip-git-repo-check","01a27b44-70ce-79e0-866f-653845c15625","What word did you write? Reply with the word only."]}}
+{"type":"thread.started","thread_id":"01a27b44-70ce-79e0-866f-653845c15625"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"kiwi","phase":"final_answer"}}
+{"type":"turn.completed","usage":{"input_tokens":30683,"cached_input_tokens":20395,"cache_write_input_tokens":10279,"output_tokens":70,"reasoning_output_tokens":0}}

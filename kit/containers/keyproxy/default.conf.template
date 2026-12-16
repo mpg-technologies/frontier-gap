@@ -1,0 +1,30 @@
+# Forwards only the model endpoints to OpenRouter and adds the key. ${OPENROUTER_API_KEY} is filled in by
+# envsubst at container start; the key is never written to this file in the repo.
+# /openrouter.ai/api/v1/... is the same route for Pi, which sends its provider pin (compat.openRouterRouting) only
+# when its base URL contains "openrouter.ai"; the prefix is stripped before forwarding.
+# Anchored at both ends: only these endpoints, nothing under them (/api/v1/keys, the account's key management, must
+# never match). What the harnesses call (key proxy access log, Task 12): Claude messages, Pi chat/completions
+# (under the prefix), Codex responses; doctor: key. Also kept, harmless and possibly used in long sessions:
+# messages/count_tokens (token counting before compaction) and models (model listing), exact paths only.
+resolver 1.1.1.1 8.8.8.8 valid=300s ipv6=off;
+
+server {
+    listen 80;
+
+    location ~ ^(/openrouter\.ai)?/api/v1/(messages(/count_tokens)?|chat/completions|responses|models|key)$ {
+        set $upstream https://openrouter.ai;
+        rewrite ^/openrouter\.ai(/.*)$ $1 break;  # after `set`: `break` ends the rewrite directives
+        proxy_pass $upstream;
+        proxy_http_version 1.1;
+        proxy_ssl_server_name on;
+        proxy_set_header Host openrouter.ai;
+        proxy_set_header Authorization "Bearer ${OPENROUTER_API_KEY}";
+        proxy_set_header x-api-key "";
+        proxy_buffering off;
+        proxy_read_timeout 900s;
+    }
+
+    location / {
+        return 403;
+    }
+}

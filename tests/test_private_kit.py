@@ -17,4 +17,4 @@ def test_test_command_with_explicit_tests_dir_needs_no_private_kit(monkeypatch, 
 
 
 def test_score_and_report_need_no_private_kit():
-    assert {"score", "report", "quality", "mutation", "doctor", "agents"}.isdisjoint(cli.PRIVATE_CMDS)
+    assert {"score", "report", "quality", "mutation", "doctor", "images"}.isdisjoint(cli.PRIVATE_CMDS)

@@ -1,0 +1,450 @@
+import json
+import subprocess
+import sys
+
+import pytest
+
+import fg
+from fg import cli
+from fg.eval import pipeline, scorer
+from fg.eval.config import load_config
+from fg.eval.doctor import doctor, format_checks
+from fg.harness import images
+from fg.harness.containers import PodmanUnavailable
+from tests.fake_containers import FakeContainers, claude_lines, codex_lines, pi_lines
+
+KEY = "sk-or-secret-key-123"
+ENV = f"OPENROUTER_API_KEY={KEY}\n"
+
+
+class Podman:
+    """Recording stand-in for subprocess.run: every podman command exits 0 unless an argv matches ``fail``."""
+
+    def __init__(self, fail=()):
+        self.fail, self.calls = tuple(fail), []
+
+    def __call__(self, argv, **kw):
+        self.calls.append(argv)
+        return subprocess.CompletedProcess(argv, 1 if any(f in argv for f in self.fail) else 0)
+
+
+class KeyContainers:
+    """Containers double for the key check: the throwaway container's curl prints ``code``."""
+
+    def __init__(self, code="200", ensure_error=None):
+        self.code, self.ensure_error = code, ensure_error
+        self.events, self.names = [], []
+
+    def ensure_run(self, run_id):
+        self.events.append(("ensure_run", run_id))
+        if self.ensure_error:
+            raise self.ensure_error
+
+    def start(self, spec):
+        self.events.append(("start", spec.name))
+        self.spec = spec
+
+    def exec(self, name, argv):
+        self.events.append(("exec", argv))
+        return subprocess.Popen([sys.executable, "-c", f"print({self.code!r}, end='')"], stdout=subprocess.PIPE,
+                                text=True)
+
+    def remove(self, name):
+        self.events.append(("remove", name))
+
+    def teardown_run(self, run_id):
+        self.events.append(("teardown_run", run_id))
+
+    def list_fg(self):
+        return list(self.names)
+
+
+SERVED = {"deepseek/deepseek-v4.1-flash-1017": ["deepinfra/fp8", "fireworks"],
+          "anthropic/claude-opus-5.5": ["anthropic", "amazon-bedrock"],
+          "anthropic/claude-sonnet-5.5": ["anthropic", "google-vertex/global"],
+          "openai/gpt-6.2-sol": ["openai", "azure"]}
+
+
+@pytest.fixture(autouse=True)
+def openrouter(monkeypatch):
+    """Doctor's provider check reads OpenRouter's public endpoint list; tests never touch the network."""
+    served = dict(SERVED)
+    monkeypatch.setattr("fg.eval.doctor.openrouter_endpoints", lambda model: served.get(model, []))
+    return served
+
+
+def run_doctor(tmp_path, env=ENV, containers=None, **kw):
+    env_file = tmp_path / ".env"
+    if env is not None:
+        env_file.write_text(env)
+    containers = containers or KeyContainers()
+    kw.setdefault("runner", Podman())
+    checks = doctor(load_config(), lambda: containers, env_file=env_file, runs_dir=tmp_path / "runs", **kw)
+    return containers, checks
+
+
+def test_doctor_reports_each_check(tmp_path):
+    containers, checks = run_doctor(tmp_path)
+    names = [c.name for c in checks]
+    assert names[:2] == [".env", "podman"]
+    assert names[2:6] == ["image:agent", "image:keyproxy", "image:egress", "image:scorer"]
+    assert names[6] == "private kit"
+    assert {"harness:claude-opus", "harness:pi-deepseek", "key"} <= set(names) and names[-1] == "key"
+    assert all(c.ok for c in checks), [c for c in checks if not c.ok]
+    # the proxies are started for the key check and always torn down again
+    assert ("ensure_run", "doctor") in containers.events and containers.events[-1] == ("teardown_run", "doctor")
+    assert ("remove", "fg-doctor-keycheck") in containers.events
+    curl = next(e[1] for e in containers.events if e[0] == "exec")
+    assert curl[0] == "curl" and curl[-1] == "http://keyproxy/api/v1/key"
+    assert containers.spec.env == {} and containers.spec.networks == ["fg-doctor-build"]
+
+
+def test_doctor_missing_key(tmp_path):
+    for env in ("OTHER=1\n", None):
+        containers, checks = run_doctor(tmp_path, env=env)
+        assert len(checks) == 1 and checks[0].name == ".env" and not checks[0].ok
+        assert ".env" in checks[0].fix
+        assert containers.events == []
+
+
+def test_doctor_never_prints_key(tmp_path):
+    leaky = KeyContainers(ensure_error=RuntimeError(f"proxy failed with OPENROUTER_API_KEY={KEY}"))
+    _, checks = run_doctor(tmp_path, containers=leaky)
+    key = next(c for c in checks if c.name == "key")
+    assert not key.ok and "***" in key.detail
+    assert KEY not in format_checks(checks) and KEY not in json.dumps([c.__dict__ for c in checks])
+    _, ok_checks = run_doctor(tmp_path)
+    assert KEY not in format_checks(ok_checks)
+
+
+def test_doctor_image_missing_offers_build_command(tmp_path):
+    containers, checks = run_doctor(tmp_path, runner=Podman(fail=["exists"]))
+    by = {c.name: c for c in checks}
+    for name in ("image:agent", "image:keyproxy", "image:egress", "image:scorer"):
+        assert not by[name].ok and by[name].fix.startswith("podman") and "build" in by[name].fix
+    assert "localhost/fg-agent:" in by["image:agent"].detail
+    assert by["key"].detail == "not tested" and not by["key"].ok
+    assert containers.events == []  # nothing started without the images
+
+
+def test_doctor_podman_down_skips_dependent_checks(tmp_path):
+    containers, checks = run_doctor(tmp_path, runner=Podman(fail=["info"]), deep=True, cleanup=True)
+    by = {c.name: c for c in checks}
+    assert not by["podman"].ok and not by["image:agent"].ok and not by["key"].ok
+    assert not by["deep"].ok and not by["cleanup"].ok
+    assert containers.events == []
+
+
+def test_doctor_key_rejected(tmp_path):
+    containers, checks = run_doctor(tmp_path, containers=KeyContainers(code="401"), deep=True)
+    key = next(c for c in checks if c.name == "key")
+    assert not key.ok and "OpenRouter rejected the key" in key.detail
+    assert not next(c for c in checks if c.name == "deep").ok  # no paid rounds on a rejected key
+    assert containers.events[-1] == ("teardown_run", "doctor")
+    _, other = run_doctor(tmp_path, containers=KeyContainers(code="502"))
+    assert "502" in next(c for c in other if c.name == "key").detail
+
+
+class DeepContainers(FakeContainers):
+    """FakeContainers plus the key check's throwaway container, which answers curl with ``code``."""
+
+    def __init__(self, script):
+        super().__init__(script)
+        self.up: set[str] = set()  # runs whose networks and proxies exist right now
+
+    def ensure_run(self, run_id):
+        super().ensure_run(run_id)
+        self.up.add(run_id)
+
+    def teardown_run(self, run_id):
+        super().teardown_run(run_id)
+        self.up.discard(run_id)
+
+    def start(self, spec):
+        run = next((r for r in self.up if spec.name.startswith(f"fg-{r}-")), None)
+        if run is None:
+            raise AssertionError(f"{spec.name} started on a run that is not up (networks gone)")
+        super().start(spec)
+
+    def exec(self, name, argv):
+        if name.endswith("keycheck"):
+            return subprocess.Popen([sys.executable, "-c", "print('200', end='')"], stdout=subprocess.PIPE, text=True)
+        return super().exec(name, argv)
+
+
+def deep_script(fail_for=None):
+    def script(name, argv, msg):
+        if fail_for and name.endswith(fail_for):
+            raise ValueError("bad payload")
+        if "pi-deepseek" in name:
+            return [{"line": e} for e in pi_lines("Working.", 0.02, "sid-p")]
+        if "claude-opus" in name:
+            return [{"line": e} for e in claude_lines("Working.", 0.03, "sid-c")]
+        return [{"line": e} for e in codex_lines("Working.", {"input_tokens": 1000, "output_tokens": 100}, "sid-x")]
+    return script
+
+
+def test_doctor_deep_one_round_per_combo_and_role(tmp_path):
+    fake = DeepContainers(deep_script())
+    _, checks = run_doctor(tmp_path, containers=fake, deep=True)
+    deep = {c.name: c for c in checks if c.name.startswith("deep:")}
+    assert set(deep) == {"deep:combo-claude-opus", "deep:combo-pi-deepseek", "deep:role-simuser",
+                         "deep:role-reviewer"}
+    assert all(c.ok and "cost $" in c.detail for c in deep.values()), deep
+    roles = {sp.name: sp for sp in fake.started if "keycheck" not in sp.name}
+    assert len(roles) == 4
+    judge = {n: sp.networks for n, sp in roles.items()}
+    assert judge["fg-doctor-role-simuser"] == ["fg-doctor-judge"]
+    assert judge["fg-doctor-combo-claude-opus"] == ["fg-doctor-build"]
+    stamps = list((tmp_path / "runs" / ".doctor").iterdir())
+    assert len(stamps) == 1 and (stamps[0] / "role-reviewer" / "home").is_dir()
+    assert fake.running == {} and fake.up == set()  # every container removed, the run torn down again
+    assert fake.runs == ["doctor", "doctor"]  # once for the key check, once for the rounds
+
+
+def test_doctor_deep_prunes_old_runs_and_never_collides(tmp_path):
+    old = tmp_path / "runs" / ".doctor"
+    for i in range(8):
+        (old / f"2020010{i}-000000-000000").mkdir(parents=True)
+    _, checks = run_doctor(tmp_path, containers=DeepContainers(deep_script()), deep=True, now=lambda: 1_800_000_000.5)
+    assert all(c.ok for c in checks)
+    left = sorted(p.name for p in old.iterdir())
+    assert len(left) == 5 and left[-1].endswith("-500000")
+
+
+def test_doctor_deep_error_is_a_failed_check_and_continues(tmp_path):
+    fake = DeepContainers(deep_script(fail_for="combo-claude-opus"))
+    _, checks = run_doctor(tmp_path, containers=fake, deep=True)
+    deep = {c.name: c for c in checks if c.name.startswith("deep:")}
+    assert not deep["deep:combo-claude-opus"].ok and "bad payload" in deep["deep:combo-claude-opus"].detail
+    assert all(deep[n].ok for n in deep if n != "deep:combo-claude-opus") and len(deep) == 4
+    assert fake.running == {}
+
+
+def test_doctor_deep_empty_answer_fails(tmp_path):
+    def script(name, argv, msg):
+        return [{"line": e} for e in claude_lines("", 0.01, "sid-c")] if "claude-opus" in name \
+            else deep_script()(name, argv, msg)
+    _, checks = run_doctor(tmp_path, containers=DeepContainers(script), deep=True)
+    c = next(c for c in checks if c.name == "deep:combo-claude-opus")
+    assert not c.ok and "empty answer" in c.detail
+
+
+def test_doctor_checks_each_provider_pin(tmp_path):
+    _, checks = run_doctor(tmp_path)
+    pins = {c.name: c for c in checks if c.name.startswith("provider:")}
+    assert set(pins) == {"provider:deepseek/deepseek-v4.1-flash-1017@deepinfra/fp8",
+                         "provider:anthropic/claude-opus-5.5@anthropic", "provider:openai/gpt-6.2-sol@openai"}
+    assert all(c.ok for c in pins.values())
+
+
+def test_doctor_fails_a_pin_the_provider_does_not_serve(tmp_path, openrouter):
+    openrouter["deepseek/deepseek-v4.1-flash-1017"] = ["deepinfra/fp4"]
+    _, checks = run_doctor(tmp_path)
+    c = next(c for c in checks if c.name == "provider:deepseek/deepseek-v4.1-flash-1017@deepinfra/fp8")
+    assert not c.ok and "deepinfra/fp4" in c.detail and c.fix
+
+
+def test_doctor_openrouter_unreachable_fails_pin_checks(tmp_path, monkeypatch):
+    def down(model):
+        raise OSError("network unreachable")
+    monkeypatch.setattr("fg.eval.doctor.openrouter_endpoints", down)
+    _, checks = run_doctor(tmp_path)
+    pins = [c for c in checks if c.name.startswith("provider:")]
+    assert pins and not any(c.ok for c in pins) and "unreachable" in pins[0].detail
+    assert checks[-1].name == "key" and checks[-1].ok  # later checks still ran
+
+
+def test_cleanup_requires_confirmation(tmp_path):
+    for answer in ("n", "", "yes please", "no"):
+        c = KeyContainers()
+        c.names = ["fg-x-1-build", "fg-x-1-judge", "fg-x-1-keyproxy"]
+        _, checks = run_doctor(tmp_path, containers=c, cleanup=True, confirm=lambda prompt, a=answer: a)
+        assert "left in place" in checks[-1].detail and checks[-1].ok, answer
+        assert not any(e[0] == "teardown_run" and e[1] == "x-1" for e in c.events)
+    c = KeyContainers()
+    c.names = ["fg-x-1-build", "fg-x-1-judge", "fg-x-1-keyproxy"]
+    prompts = []
+    _, checks = run_doctor(tmp_path, containers=c, cleanup=True, confirm=lambda p: prompts.append(p) or "y")
+    assert "removed 3" in checks[-1].detail and ("teardown_run", "x-1") in c.events
+    assert "fg-x-1-keyproxy" in prompts[0] and "fg run" in prompts[0]
+
+
+def test_cleanup_tears_down_a_run_left_with_only_its_score_network(tmp_path):
+    c = KeyContainers()
+    c.names = ["fg-x-2-score"]
+    _, checks = run_doctor(tmp_path, containers=c, cleanup=True, confirm=lambda p: "y")
+    assert ("teardown_run", "x-2") in c.events
+
+
+# -- CLI ---------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def runs(tmp_path, monkeypatch):
+    monkeypatch.setattr(pipeline, "RUNS", tmp_path / "runs")
+    monkeypatch.setattr(fg, "ROOT", tmp_path)
+    (tmp_path / ".env").write_text(ENV)
+    monkeypatch.setattr(cli, "_containers", lambda: object())
+    monkeypatch.setattr(subprocess, "run", Podman())  # every image exists
+    monkeypatch.setattr(scorer, "image_exists", lambda connection, runner=None: True)
+    calls = []
+
+    def fake_pipeline(ctx, from_step=None):
+        calls.append((ctx.combo, ctx.n, from_step))
+        ctx.state["done"] = True
+        ctx.save()
+        return ctx.state
+    monkeypatch.setattr(pipeline, "run_pipeline", fake_pipeline)
+    monkeypatch.setattr(pipeline, "run_step", lambda ctx, step: calls.append((ctx.combo, ctx.n, step)))
+    return tmp_path / "runs", calls
+
+
+def seed(root, combo, n, done=False, steps=()):
+    d = root / combo / str(n)
+    d.mkdir(parents=True)
+    (d / "state.json").write_text(json.dumps(
+        {"combo": combo, "run": n, "steps": {s: {"status": "done"} for s in steps}, "not_scored": False,
+         "done": done}))
+    return d
+
+
+def test_run_refuses_unknown_combo(runs, capsys):
+    root, calls = runs
+    assert cli.main(["run", "--combo", "nope"]) == 2
+    assert calls == []
+
+
+def test_run_refuses_unknown_harness(runs, monkeypatch, capsys):
+    root, calls = runs
+    monkeypatch.setattr("fg.eval.doctor.ADAPTERS", {"codex": object()})
+    assert cli.main(["run", "--combo", "claude-opus"]) == 2
+    assert "no adapter" in capsys.readouterr().err and calls == []
+
+
+def test_run_refuses_without_key(runs, tmp_path, capsys):
+    root, calls = runs
+    (tmp_path / ".env").write_text("OTHER=1\n")
+    assert cli.main(["run", "--combo", "claude-opus", "--runs", "1"]) == 2
+    assert "OPENROUTER_API_KEY" in capsys.readouterr().err and calls == []
+    d = seed(root, "claude-opus", 1)
+    assert cli.main(["run-step", str(d), "build"]) == 2 and calls == []
+
+
+def test_run_refuses_without_images(runs, monkeypatch, capsys):
+    root, calls = runs
+    seed(root, "claude-opus", 1)
+    monkeypatch.setattr(subprocess, "run", Podman(fail=["exists"]))
+    monkeypatch.setattr(scorer, "image_exists", lambda connection, runner=None: False)
+    assert cli.main(["run", "--combo", "claude-opus", "--runs", "1"]) == 2
+    err = capsys.readouterr().err
+    assert "agent" in err and "scorer" in err and "images build" in err
+    assert calls == []  # neither the unfinished run nor a new one was started
+    d = root / "claude-opus" / "1"
+    assert cli.main(["run-step", str(d), "build"]) == 2
+    assert "images build" in capsys.readouterr().err and calls == []
+
+
+def test_run_resumes_unfinished_first(runs):
+    root, calls = runs
+    seed(root, "claude-opus", 1)
+    seed(root, "claude-opus", 2, done=True)
+    assert cli.main(["run", "--combo", "claude-opus", "--runs", "2"]) == 0
+    assert [(c, n) for c, n, _ in calls] == [("claude-opus", 1), ("claude-opus", 3), ("claude-opus", 4)]
+
+
+def test_run_podman_unavailable_exits_1_resumable(runs, monkeypatch, capsys):
+    def boom(ctx, from_step=None):
+        raise PodmanUnavailable("gone")
+    monkeypatch.setattr(pipeline, "run_pipeline", boom)
+    assert cli.main(["run", "--combo", "claude-opus", "--runs", "1"]) == 1
+    assert "resumable" in capsys.readouterr().err
+
+
+def test_run_scorer_unavailable_exits_1_resumable(runs, monkeypatch, capsys):
+    def boom(ctx, from_step=None):
+        raise scorer.ScorerUnavailable("podman exited 125")
+    monkeypatch.setattr(pipeline, "run_pipeline", boom)
+    assert cli.main(["run", "--combo", "claude-opus", "--runs", "1"]) == 1
+    err = capsys.readouterr().err
+    assert "125" in err and "resumable" in err
+
+
+def test_run_step_refusals_with_new_step_names(runs, capsys):
+    root, calls = runs
+    d = seed(root, "claude-opus", 1, steps=("build", "score-build", "CR1"))
+    assert cli.main(["run-step", str(d), "CR1"]) == 2
+    assert cli.main(["run-step", str(d), "build"]) == 2  # a later step is done
+    assert "--force" in capsys.readouterr().err
+    assert cli.main(["run", "--combo", "claude-opus", "--runs", "0", "--from-step", "score-build"]) == 2
+    assert cli.main(["run", "--combo", "claude-opus", "--from-step", "fetch"]) == 2  # no fetch step any more
+    assert cli.main(["run-step", str(d), "fetch", "--force"]) == 2
+    assert calls == []
+    assert cli.main(["run-step", str(d), "CR2"]) == 0
+    assert cli.main(["run-step", str(d), "CR1", "--force"]) == 0
+    assert calls == [("claude-opus", 1, "CR2"), ("claude-opus", 1, "CR1")]
+
+
+def test_rerunning_design_warns_it_resets_work_main(runs, capsys):
+    root, calls = runs
+    d = seed(root, "claude-opus", 1)
+    assert cli.main(["run-step", str(d), "design"]) == 0
+    assert "work/main" in capsys.readouterr().err and calls == [("claude-opus", 1, "design")]
+
+
+def test_run_step_unknown_step(runs):
+    root, _ = runs
+    d = seed(root, "claude-opus", 1)
+    assert cli.main(["run-step", str(d), "bogus"]) == 2
+
+
+def test_images_build_builds_only_missing(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(fg, "ROOT", tmp_path)
+    built = []
+
+    def run(argv, **kw):
+        if "build" in argv:
+            built.append(argv)
+            return subprocess.CompletedProcess(argv, 0)
+        tag = argv[-1]
+        return subprocess.CompletedProcess(argv, 1 if tag.startswith("localhost/fg-egress:") else 0)
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(scorer, "image_exists", lambda connection, runner=None: True)
+    assert cli.main(["images", "build"]) == 0
+    assert len(built) == 1 and images.image_tag("egress") in built[0]
+    assert "build" in capsys.readouterr().out
+    built.clear()
+    assert cli.main(["images", "build", "--only", "agent"]) == 0  # named: built even though present
+    assert len(built) == 1 and images.image_tag("agent") in built[0]
+
+
+def test_images_build_fails_when_a_build_fails(tmp_path, monkeypatch):
+    monkeypatch.setattr(fg, "ROOT", tmp_path)
+    monkeypatch.setattr(subprocess, "run",
+                        lambda argv, **kw: subprocess.CompletedProcess(argv, 1 if "build" in argv or "exists" in argv else 0))
+    monkeypatch.setattr(scorer, "image_exists", lambda connection, runner=None: False)
+    assert cli.main(["images", "build", "--only", "scorer"]) == 1
+    assert cli.main(["images", "build"]) == 1
+
+
+def test_doctor_cli_exit_code(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("fg.eval.doctor.ROOT", tmp_path)
+    monkeypatch.setattr(fg, "ROOT", tmp_path)
+    (tmp_path / ".env").write_text(ENV)
+    monkeypatch.setattr(subprocess, "run", Podman(fail=["exists"]))
+    monkeypatch.setattr(scorer, "image_exists", lambda connection, runner=None: False)
+    assert cli.main(["doctor"]) == 1
+    out = capsys.readouterr().out
+    assert "[FAIL] image:agent" in out and "fix: podman" in out and KEY not in out
+
+
+def test_doctor_prints_repo_relative_paths(tmp_path):
+    """Doctor's output is pasted into docs: paths inside the repo print relative to it (no host home folder)."""
+    from fg import ROOT
+    from fg.eval.doctor import shown
+    assert shown(ROOT / ".env") == ".env" and shown(ROOT / "kit" / "private") == "kit/private"
+    assert shown(tmp_path / ".env") == str(tmp_path / ".env")  # outside the repo: as given
+    _, checks = run_doctor(tmp_path)
+    assert next(c for c in checks if c.name == "private kit").detail == "kit/private present"
+    assert str(ROOT) not in format_checks(checks)
+    assert fg.PRIVATE_MISSING.startswith("kit/private is missing")

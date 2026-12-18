@@ -1,0 +1,119 @@
+{
+  "killed": 58,
+  "survived": 22,
+  "total": 80,
+  "score": 72.5,
+  "reason": null,
+  "survivors": [
+    {
+      "where": "app/main.py:_http_exception_handler",
+      "line": 34,
+      "kind": "number"
+    },
+    {
+      "where": "app/recurrence.py:validate_repeat",
+      "line": 68,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/routes/rooms.py:build_router",
+      "line": 41,
+      "kind": "number"
+    },
+    {
+      "where": "app/storage.py:delete_room",
+      "line": 117,
+      "kind": "bool"
+    },
+    {
+      "where": "app/main.py:_http_exception_handler",
+      "line": 38,
+      "kind": "compare"
+    },
+    {
+      "where": "app/routes/bookings.py:build_router",
+      "line": 33,
+      "kind": "number"
+    },
+    {
+      "where": "app/service.py:create_booking",
+      "line": 196,
+      "kind": "compare"
+    },
+    {
+      "where": "app/service.py:room_schedule",
+      "line": 271,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/service.py:_parse_booking_body",
+      "line": 134,
+      "kind": "compare"
+    },
+    {
+      "where": "app/service.py:delete_room",
+      "line": 110,
+      "kind": "compare"
+    },
+    {
+      "where": "app/service.py:room_schedule",
+      "line": 287,
+      "kind": "number"
+    },
+    {
+      "where": "app/storage.py:reset",
+      "line": 82,
+      "kind": "number"
+    },
+    {
+      "where": "app/timeutil.py:parse_start",
+      "line": 74,
+      "kind": "compare"
+    },
+    {
+      "where": "app/main.py:_http_exception_handler",
+      "line": 38,
+      "kind": "number"
+    },
+    {
+      "where": "app/service.py:create_booking",
+      "line": 193,
+      "kind": "number"
+    },
+    {
+      "where": "app/storage.py:__init__",
+      "line": 74,
+      "kind": "number"
+    },
+    {
+      "where": "app/storage.py:reset",
+      "line": 84,
+      "kind": "number"
+    },
+    {
+      "where": "app/timeutil.py:load_zone",
+      "line": 83,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/recurrence.py:validate_repeat",
+      "line": 100,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/service.py:create_booking",
+      "line": 161,
+      "kind": "compare"
+    },
+    {
+      "where": "app/storage.py:delete_room",
+      "line": 112,
+      "kind": "bool"
+    },
+    {
+      "where": "app/timeutil.py:parse_start",
+      "line": 74,
+      "kind": "number"
+    }
+  ]
+}

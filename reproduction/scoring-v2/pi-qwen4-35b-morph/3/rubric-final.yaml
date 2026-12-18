@@ -1,0 +1,33 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 4
+  time_model: 5
+  consistency: 5
+  change_points: 4
+  testing: 4
+code:
+  dry: 3
+  srp: 4
+  kiss: 4
+  yagni: 4
+  extensibility: 3
+  errors: 4
+  naming: 5
+  testability: 5
+notes: |
+  design.decisions (4) The decision log gives alternatives and reasons and identifies product-owner decisions. The reset section says IDs are never reused after reset, while decision 11 resets both counters.
+  design.boundaries (4) Section 10.1 assigns clear roles to routers, schemas, services, and domain helpers. Decision 19 leaves services coupled to the store dictionaries.
+  design.time_model (5) Section 4 distinguishes room-local wall time from UTC instants, rejects gaps by round-trip, selects the first fold, and adds duration on the UTC timeline.
+  design.consistency (5) Section 10.3 identifies concurrent requests in the thread pool and holds one store lock across overlap checks and writes in a single process.
+  design.change_points (4) Section 13 locates slot rules in services and recurrence logic in its own module. The documented direct dictionary reads constrain storage replacements.
+  design.testing (4) Sections 10.1 and 12 identify pure unit-test targets and specific DST cases. The API test strategy is implicit, and there is no concurrent booking test scenario.
+  code.dry (3) The booking mutations repeat the organizer check, and the single and group create schemas repeat field constraints. app/services.py:339
+  code.srp (4) The routers delegate to services, which also render response dictionaries and inspect the store collections directly. app/services.py:435
+  code.kiss (4) The validation pipeline is linear. The group write calls the single-booking insert per room, so SQLite commits separately and a later failure can leave a partial group. app/services.py:380
+  code.yagni (4) The in-memory and SQLite modes each serve a documented need. The checked booking carries an unused dates field, and the timezone module has an unused in_zone helper. app/services.py:188
+  code.extensibility (3) Recurrence logic is concentrated, but types with new fields also require SQLite schema and mapping changes. Store replacements must supply the dictionaries services use. app/store.py:243
+  code.errors (4) Application and validation errors share one problem-details renderer. SQLite mutates memory before the write, and a database exception can escape that error path. app/store.py:244
+  code.naming (5) Names like occurrence_dates, cancelled_dates, and start_utc make the domain and time semantics clear.
+  code.testability (5) Recurrence, zone conversion, and conflict checks are callable without HTTP. Services accept explicit clock and store instances.

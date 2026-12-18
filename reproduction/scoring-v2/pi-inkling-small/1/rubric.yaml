@@ -1,0 +1,36 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 4
+  time_model: 5
+  consistency: 5
+  change_points: 4
+  testing: 3
+code:
+  dry: 4
+  srp: 3
+  kiss: 3
+  yagni: 4
+  extensibility: 3
+  errors: 3
+  naming: 5
+  testability: 3
+notes: |
+  Design
+  - decisions — Records major choices and distinguishes requester decisions from defaults. Leaves the occurrence index choice open and gives little rationale for deduplicating weekdays.
+  - boundaries — Gives routers, storage, time helpers and the clock clear roles. Assigns recurrence validation to both the service and recurrence modules, and gives conflicting accounts of where serialization belongs.
+  - time_model — Expands recurrence in room-local time, resolves each date to UTC, rejects series containing a gap, chooses the first fold and derives local output from elapsed-time instants.
+  - consistency — Identifies the check-then-insert race and specifies a single-process lock covering the overlap check and insertion of the entire series.
+  - change_points — Identifies where booking policy, recurrence and persistence changes belong. The claim that a database swap is confined to storage leaves the service-owned locking boundary unexplained.
+  - testing — Describes deterministic API tests and names DST and atomicity cases. Gives no concrete unit test plan or concurrent-request scenario.
+
+  Code
+  - dry — Shares parsing and error helpers. Repeats the inclusive date traversal in the daily and weekly paths at app/recurrence.py:69 and app/recurrence.py:76.
+  - srp — Routers are thin, but create_booking combines input parsing, ordered business validation, occurrence construction, conflict detection and persistence at app/service.py:161.
+  - kiss — The ordered checks help navigation, but the multi-pass construction produces temporary occurrences and patches their booking IDs at app/service.py:280.
+  - yagni — Uses a concrete in-memory store and a clock for the required test hooks. The booking creation sequence at app/models.py:35 is assigned and never read.
+  - extensibility — Recurrence is largely isolated, but response serialization special-cases weekly at app/service.py:75. Schedule reads the store's booking dictionary directly at app/service.py:349, and cancellation mutates a stored record in place at app/service.py:327.
+  - errors — ApiError centralizes expected errors. A broad catch masks unexpected failures as invalid input at app/recurrence.py:33, and the date increment at app/recurrence.py:72 overflows for an inclusive end of 9999-12-31.
+  - naming — Room, Booking, Occurrence and names such as start_local and start_utc reflect the domain and distinguish wall times from instants.
+  - testability — Date expansion and time resolution can be tested directly. The service imports the shared clock and store at app/service.py:10 and app/service.py:28, so exercising stateful rules requires resetting or replacing globals.

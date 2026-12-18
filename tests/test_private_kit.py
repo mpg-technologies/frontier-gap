@@ -7,7 +7,7 @@ def test_commands_needing_answers_refuse_without_private_kit(monkeypatch, capsys
     for argv in (["validate"], ["test", str(tmp_path)], ["run", "--combo", "x"], ["run-step", str(tmp_path), "build"],
                  ["footprint", str(tmp_path), "a", "b"]):
         assert cli.main(argv) == 2, argv
-        assert "git submodule update --init" in capsys.readouterr().err
+        assert "Restore kit/private from a complete Frontier Gap checkout" in capsys.readouterr().err
 
 
 def test_test_command_with_explicit_tests_dir_needs_no_private_kit(monkeypatch, tmp_path):

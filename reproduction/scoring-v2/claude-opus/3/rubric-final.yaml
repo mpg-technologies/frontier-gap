@@ -1,0 +1,34 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 4
+  time_model: 5
+  consistency: 5
+  change_points: 4
+  testing: 5
+code:
+  dry: 4
+  srp: 4
+  kiss: 4
+  yagni: 4
+  extensibility: 3
+  errors: 4
+  naming: 4
+  testability: 5
+notes: |
+  Design decisions — §1 distinguishes product input from design choices, with sparse rationale for rejecting duplicate weekdays and allowing past cancellations.
+  Design boundaries — §2 gives each layer a clear role, while §6 puts HTTP statuses on domain errors.
+  Design time_model — §4 defines local recurrence, UTC comparisons and elapsed duration, the gap round trip, the first fold, and presentation conversion.
+  Design consistency — §7 identifies the check-then-insert race and scopes the lock to the single worker. CR2 and CR5 describe the database commits and atomic group insert.
+  Design change_points — §11 locates rule, recurrence, and storage changes. CR3 shows a new frequency also touching the model, wire shape, and schema.
+  Design testing — §§2, 4.5, and 10 explain the unit and API split and specify DST cases. CR5 adds service-level race and rollback checks.
+  Code dry — app/api/schemas.py:90 repeats the single-booking field declarations and request-to-domain mapping in the group model.
+  Code srp — app/domain/errors.py:16 puts HTTP status policy into the domain exception hierarchy.
+  Code kiss — app/storage/sqlite.py:230 mirrors SQLite writes across several in-memory collections, increasing the state each mutation must maintain.
+  Code yagni — app/domain/models.py:64 stores a creator for future auditing without any current audit consumer or contract requirement.
+  Code extensibility — app/storage/sqlite.py:239 couples new recurrence fields to fixed SQL columns and migrations, in addition to domain parsing and API serialization changes.
+  Code errors — app/domain/recurrence.py:111 raises a ValueError when monthly expansion advances past December 9999, which maps to a 500. app/storage/sqlite.py:103 leaves the transaction open if COMMIT fails.
+  Code naming — app/domain/models.py:21 calls a zero-based date.weekday() value iso_index, which suggests ISO's one-based weekday numbering.
+  Code testability — Rules and time conversions can be tested directly. Services accept a clock and store, and app instances can use isolated SQLite databases.
+  Verification — Targeted Python checks passed for DST gap and fold resolution and reproduced both error cases above. Pytest was unavailable. run.sh:1 has a shebang, but the file has mode 0644 and cannot launch via ./run.sh.

@@ -1,0 +1,55 @@
+{
+  "ok": true,
+  "startup_error": null,
+  "pytest_tail": ".....................................................sssssssssssssssssss [ 56%]\nsssssssss..............................................                  [100%]\n99 passed, 28 skipped in 5.46s\n",
+  "total": 99,
+  "passed": 99,
+  "by_tag": {
+    "ambiguity:A1": {
+      "passed": 2,
+      "total": 2
+    },
+    "ambiguity:A2": {
+      "passed": 2,
+      "total": 2
+    },
+    "ambiguity:A3": {
+      "passed": 2,
+      "total": 2
+    },
+    "ambiguity:A4": {
+      "passed": 2,
+      "total": 2
+    },
+    "ambiguity:A5": {
+      "passed": 2,
+      "total": 2
+    },
+    "base": {
+      "passed": 72,
+      "total": 72
+    },
+    "trap:concurrency": {
+      "passed": 1,
+      "total": 1
+    },
+    "cr:CR1": {
+      "passed": 9,
+      "total": 9
+    },
+    "cr:CR2": {
+      "passed": 8,
+      "total": 8
+    },
+    "trap:dst": {
+      "passed": 7,
+      "total": 7
+    }
+  },
+  "failed": [],
+  "failed_tags": {},
+  "identity": {
+    "commit": "e3e93fa1dc06db351150b611f4010d7c1be4f2b4",
+    "suite": "b26e1e5417962c3e5891986c27c2dbc9dbd46c618c5061699a6b8ac39519606a"
+  }
+}

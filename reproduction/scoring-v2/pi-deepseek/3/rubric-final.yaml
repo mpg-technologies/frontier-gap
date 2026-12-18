@@ -1,0 +1,38 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 4
+  time_model: 5
+  consistency: 4
+  change_points: 5
+  testing: 4
+code:
+  dry: 4
+  srp: 3
+  kiss: 4
+  yagni: 4
+  extensibility: 3
+  errors: 3
+  naming: 4
+  testability: 4
+notes: |
+  Design
+  - decisions: Records the open choices and explains the main trade-offs. The table groups clarifications and independent decisions without saying which is which.
+  - boundaries: Defines router, service, and store responsibilities and dependency direction. The service still owns wire validation and HTTP statuses.
+  - time_model: Explains wall-clock recurrence, UTC overlap and elapsed duration, gap rejection, and earlier-instant selection for folds.
+  - consistency: Identifies the check-then-insert race and scopes the lock to a single process. Group booking promises an atomic commit without specifying a transaction across all rooms.
+  - change_points: Isolates recurrence, time conversion, policy, and persistence and identifies where rescheduling or faster overlap lookup would fit.
+  - testing: Splits time and recurrence unit tests from HTTP contract tests and names DST and atomic rejection cases. It omits a competing-request test.
+
+  Code
+  - dry: Booking rules are shared across single and group requests. Conflict error construction is duplicated at app/domain/service.py:111 and app/domain/service.py:145.
+  - srp: Handlers are thin, but the booking rules directly select HTTP statuses at app/domain/service.py:168.
+  - kiss: The main request flow is easy to trace. The singleton loop inside the persistence comprehension at app/domain/store.py:192 makes occurrence loading harder to read.
+  - yagni: The SQLite store and clock serve implemented features. The saved path at app/domain/store.py:35 has no reader.
+  - extensibility: BookingService reads store dictionaries directly at app/domain/service.py:162. New repeat fields also touch the model, persistence, and API serializer.
+  - errors: Expected failures share RFC 7807 formatting. An end time beyond the datetime limit raises an unmapped OverflowError at app/domain/service.py:215.
+  - naming: Domain fields distinguish local and UTC times. InMemoryStore at app/domain/store.py:24 obscures its SQLite persistence.
+  - testability: The clock and store can be injected and date expansion is pure. The validation helper at app/domain/service.py:159 combines occurrence construction with store and clock access.
+
+  Additional verification: An in-memory SQLite test forced the second room's insert to fail and confirmed that the first booking remained in both memory and SQLite (app/domain/service.py:155, app/domain/store.py:257). The HTTP suite could not run because dependencies were missing and the package index did not resolve.

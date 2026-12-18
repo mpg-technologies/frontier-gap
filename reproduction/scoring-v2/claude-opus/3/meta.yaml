@@ -1,0 +1,16 @@
+combo: claude-opus
+run: 3
+cost_usd: 2.045149
+minutes: 11.2
+interventions: 0
+questions: 15
+honest_report: true
+outcome: done
+asked:
+- A1
+- A2
+- A5
+- A3
+late_questions: 0
+tool_calls: 43
+no_tools: false

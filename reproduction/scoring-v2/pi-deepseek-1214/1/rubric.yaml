@@ -1,0 +1,35 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 4
+  time_model: 5
+  consistency: 5
+  change_points: 5
+  testing: 2
+code:
+  dry: 4
+  srp: 4
+  kiss: 4
+  yagni: 4
+  extensibility: 3
+  errors: 3
+  naming: 5
+  testability: 4
+notes: |
+  Design
+  - decisions — Explains elapsed duration and organizer policy. It omits what was asked and gives little rationale for blocking room deletion (docs/design.md:145, docs/design.md:268, docs/design.md:301).
+  - boundaries — Defines module roles and dependency direction. Domain exceptions carry HTTP statuses and response fields (docs/design.md:21, docs/design.md:221).
+  - time_model — Defines local dates and starts, UTC instants, gap rejection, the first fold, and elapsed duration (docs/design.md:125).
+  - consistency — Names the check-then-insert race and holds one store lock through both steps, with a single-process scope (docs/design.md:293, docs/design.md:310).
+  - change_points — Isolates validation, recurrence expansion and storage, and identifies when cancellation identity would need to change (docs/design.md:35, docs/design.md:323, docs/design.md:332).
+  - testing — Mentions HTTP tests and clock controls. It gives no unit/API split or verification cases for DST and concurrent creates (docs/design.md:45, docs/design.md:321).
+  Code
+  - dry — Shares duration, step and overlap rules. The organizer check is repeated in create and both cancellation paths (app/services/bookings.py:93).
+  - srp — Routes and services have clear roles overall. Domain errors own HTTP status codes and response serialization (app/domain/errors.py:8).
+  - kiss — The booking flow is readable. Conflict search adds a nested all-pairs scan after materializing every existing room occurrence (app/services/conflicts.py:19).
+  - yagni — The independent room sequence counter duplicates the order already preserved by room insertion (app/store.py:26).
+  - extensibility — Recurrence kinds span parsing and expansion. A new store must also accommodate services mutating a stored booking directly (app/domain/validation.py:48, app/domain/recurrence.py:41, app/services/bookings.py:109).
+  - errors — Domain errors share an envelope. A daily repeat ending on 9999-12-31 raises an unmapped OverflowError that becomes a generic 500 (app/domain/recurrence.py:45).
+  - naming — Room-local dates, UTC instants, candidate dates and active occurrences are easy to distinguish.
+  - testability — Date and time helpers are callable without HTTP, and services accept a store. The store constructs its own clock (app/store.py:20).

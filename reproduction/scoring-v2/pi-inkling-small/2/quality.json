@@ -1,0 +1,23 @@
+{
+  "files": 7,
+  "loc": 565,
+  "fn_count": 51,
+  "fn_len_p90": 17,
+  "fn_len_max": 84,
+  "dup_lines": 0,
+  "dup_pct": 0.0,
+  "imports": {
+    "app/main.py": [
+      "web"
+    ]
+  },
+  "mixed_modules": 0,
+  "single_use_abstractions": 0,
+  "reasons": {},
+  "cc_avg": 3.22,
+  "cc_max": 20,
+  "funcs_over_10": 2,
+  "ruff_issues": 8,
+  "mypy_errors": 0,
+  "dead_code": 0
+}

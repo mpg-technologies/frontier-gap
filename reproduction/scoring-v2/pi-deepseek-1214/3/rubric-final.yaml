@@ -1,0 +1,33 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 4
+  time_model: 5
+  consistency: 4
+  change_points: 4
+  testing: 4
+code:
+  dry: 3
+  srp: 4
+  kiss: 4
+  yagni: 4
+  extensibility: 3
+  errors: 3
+  naming: 4
+  testability: 5
+notes: |
+  Design decisions: The document records the DST, deletion, header, and input choices. Several entries omit their rationale, and the document does not identify which questions were raised with stakeholders.
+  Design boundaries: API, services, domain, and storage have stated roles and dependencies. The clock section and module map describe conflicting interfaces.
+  Design time_model: Room-local wall time drives recurrence, UTC drives interval checks and elapsed duration, and the conversion module defines gap rejection and first-fold resolution.
+  Design consistency: A store-wide lock spans conflict checks and writes in one process. Group booking promises atomic writes but does not specify a transaction or rollback for a failed insert.
+  Design change_points: Rules, recurrence, and storage have identifiable homes. The documented monthly change also requires response and schema changes, qualifying the claim that a new frequency touches one layer.
+  Design testing: The document calls for direct tests of pure modules and HTTP tests of the contract, including DST, precedence, and concurrent creates. The case list leaves most unit and API assignments implicit.
+  Code dry: Core rule helpers are shared. Single and group creation repeat validation and assembly, including the duration, step, and recurrence sequence at app/services/booking_service.py:171.
+  Code srp: Routes are generally thin. The schedule handler looks up the room separately from the scheduling service and resolves the zone itself at app/api/schedule.py:25.
+  Code kiss: The main flows are readable. Occurrence cancellation manually rebuilds the immutable booking to change one field at app/services/booking_service.py:254.
+  Code yagni: The occurrence iterator supports including cancelled dates at app/services/booking_service.py:25, but every caller uses the default that excludes them.
+  Code extensibility: Monthly recurrence required changes to validation, generation, serialization, and database columns at app/store.py:60. Services also depend on concrete store collections.
+  Code errors: Domain and framework errors share one renderer. Its RFC 7807 body at app/api/errors.py:47 differs from the fixed contract, and maximum-year repeats can raise an unhandled ValueError at app/domain/recurrence.py:129.
+  Code naming: Domain names generally distinguish local times and UTC instants. InMemoryStore aliases a store that can persist to disk at app/store.py:269.
+  Code testability: Rules and time conversion are callable without HTTP. Services take a store and clock at construction, and the app factory allows fresh test state.

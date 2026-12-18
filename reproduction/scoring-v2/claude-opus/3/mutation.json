@@ -1,0 +1,64 @@
+{
+  "killed": 65,
+  "survived": 11,
+  "total": 76,
+  "score": 85.5,
+  "reason": null,
+  "survivors": [
+    {
+      "where": "app/api/errors.py:_describe_validation_error",
+      "line": 37,
+      "kind": "compare"
+    },
+    {
+      "where": "app/domain/recurrence.py:_parse_weekdays",
+      "line": 62,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/storage/memory.py:_init_state",
+      "line": 28,
+      "kind": "number"
+    },
+    {
+      "where": "app/services/clock.py:freeze",
+      "line": 21,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/storage/memory.py:next_room_id",
+      "line": 37,
+      "kind": "number"
+    },
+    {
+      "where": "app/api/errors.py:_unexpected_error",
+      "line": 65,
+      "kind": "number"
+    },
+    {
+      "where": "app/services/schedule.py:for_room",
+      "line": 36,
+      "kind": "number"
+    },
+    {
+      "where": "app/storage/memory.py:next_booking_id",
+      "line": 41,
+      "kind": "number"
+    },
+    {
+      "where": "app/api/errors.py:_describe_validation_error",
+      "line": 40,
+      "kind": "compare"
+    },
+    {
+      "where": "app/storage/memory.py:_init_state",
+      "line": 27,
+      "kind": "number"
+    },
+    {
+      "where": "app/storage/memory.py:next_room_id",
+      "line": 37,
+      "kind": "binop"
+    }
+  ]
+}

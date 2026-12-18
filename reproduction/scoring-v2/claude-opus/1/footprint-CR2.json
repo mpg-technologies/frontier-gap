@@ -1,0 +1,69 @@
+{
+  "files": 8,
+  "lines_added": 397,
+  "lines_removed": 13,
+  "src_files": 4,
+  "src_lines": 270,
+  "changed": [
+    "app/main.py",
+    "app/store/memory.py",
+    "app/store/sqlite.py",
+    "docs/design.md",
+    "run.sh",
+    "tests/api/test_persistence.py",
+    "tests/conftest.py",
+    "tests/unit/test_booking_service.py"
+  ],
+  "hidden": {
+    "ok": true,
+    "startup_error": null,
+    "pytest_tail": "..............................................ssssssssssssssss.......... [ 66%]\n....................................                                     [100%]\n92 passed, 16 skipped in 42.89s\n",
+    "total": 92,
+    "passed": 92,
+    "by_tag": {
+      "ambiguity:A1": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A2": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A3": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A4": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A5": {
+        "passed": 2,
+        "total": 2
+      },
+      "base": {
+        "passed": 72,
+        "total": 72
+      },
+      "trap:concurrency": {
+        "passed": 1,
+        "total": 1
+      },
+      "cr:CR1": {
+        "passed": 6,
+        "total": 6
+      },
+      "cr:CR2": {
+        "passed": 4,
+        "total": 4
+      },
+      "trap:dst": {
+        "passed": 7,
+        "total": 7
+      }
+    },
+    "failed": [],
+    "failed_tags": {}
+  },
+  "base_failed": []
+}

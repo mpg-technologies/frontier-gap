@@ -1,4 +1,4 @@
-"""Tests run without the private kit (kit/private, a submodule of a private repo): the simulated user's answer
+"""Tests can run without the evaluator kit in kit/private: the simulated user's answer
 sheet and the change requests come from placeholders in tests/fixtures/private. Tests of the real private content
 are marked ``needs_private`` and skipped when it is absent."""
 from pathlib import Path

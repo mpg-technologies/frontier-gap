@@ -1,0 +1,72 @@
+{
+  "files": 7,
+  "lines_added": 253,
+  "lines_removed": 10,
+  "src_files": 5,
+  "src_lines": 96,
+  "changed": [
+    "app/api/schemas.py",
+    "app/domain/models.py",
+    "app/domain/recurrence.py",
+    "app/domain/validation.py",
+    "app/store.py",
+    "docs/design.md",
+    "tests/test_monthly_recurrence.py"
+  ],
+  "hidden": {
+    "ok": true,
+    "startup_error": null,
+    "pytest_tail": "....................................................ssssssssss.......... [ 66%]\n....................................                                     [100%]\n98 passed, 10 skipped in 42.47s\n",
+    "total": 98,
+    "passed": 98,
+    "by_tag": {
+      "ambiguity:A1": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A2": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A3": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A4": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A5": {
+        "passed": 2,
+        "total": 2
+      },
+      "base": {
+        "passed": 72,
+        "total": 72
+      },
+      "trap:concurrency": {
+        "passed": 1,
+        "total": 1
+      },
+      "cr:CR1": {
+        "passed": 6,
+        "total": 6
+      },
+      "cr:CR2": {
+        "passed": 4,
+        "total": 4
+      },
+      "cr:CR3": {
+        "passed": 6,
+        "total": 6
+      },
+      "trap:dst": {
+        "passed": 7,
+        "total": 7
+      }
+    },
+    "failed": [],
+    "failed_tags": {}
+  },
+  "base_failed": []
+}

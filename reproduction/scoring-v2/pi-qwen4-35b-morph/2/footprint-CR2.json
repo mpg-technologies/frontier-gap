@@ -1,0 +1,78 @@
+{
+  "files": 9,
+  "lines_added": 387,
+  "lines_removed": 28,
+  "src_files": 5,
+  "src_lines": 232,
+  "changed": [
+    "app/main.py",
+    "app/services/bookings.py",
+    "app/services/rooms.py",
+    "app/store.py",
+    "bookings.db",
+    "docs/design.md",
+    "run.sh",
+    "tests/conftest.py",
+    "tests/test_persistence.py"
+  ],
+  "hidden": {
+    "ok": true,
+    "startup_error": null,
+    "pytest_tail": "..............................................ssssssssssssssss.......... [ 66%]\n......F.............................                                     [100%]\n=================================== FAILURES ===================================\n____________________________ test_daily_occurrences ____________________________\n\n    def test_daily_occurrences():\n        room = make_room()\n        b = book_ok(room, \"2027-02-01T09:00\", repeat=daily(\"2027-02-05\"))\n>       assert b[\"repeat\"] == daily(\"2027-02-05\")\nE       AssertionError: assert {'freq': 'dai... '2027-02-05'} == {'freq': 'dai... '2027-02-05'}\nE         \nE         Omitting 2 identical items, use -vv to show\nE         Left contains 1 more item:\nE         {'weekdays': None}\nE         Use -v to get more diff\n\ntest_recurrence.py:15: AssertionError\n=========================== short test summary info ============================\nFAILED test_recurrence.py::test_daily_occurrences - AssertionError: assert {'...\n1 failed, 91 passed, 16 skipped in 42.66s\n",
+    "total": 92,
+    "passed": 91,
+    "by_tag": {
+      "ambiguity:A1": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A2": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A3": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A4": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A5": {
+        "passed": 2,
+        "total": 2
+      },
+      "base": {
+        "passed": 71,
+        "total": 72
+      },
+      "trap:concurrency": {
+        "passed": 1,
+        "total": 1
+      },
+      "cr:CR1": {
+        "passed": 6,
+        "total": 6
+      },
+      "cr:CR2": {
+        "passed": 4,
+        "total": 4
+      },
+      "trap:dst": {
+        "passed": 7,
+        "total": 7
+      }
+    },
+    "failed": [
+      "test_recurrence.py::test_daily_occurrences"
+    ],
+    "failed_tags": {
+      "test_recurrence.py::test_daily_occurrences": [
+        "base"
+      ]
+    }
+  },
+  "base_failed": [
+    "test_recurrence.py::test_daily_occurrences"
+  ]
+}

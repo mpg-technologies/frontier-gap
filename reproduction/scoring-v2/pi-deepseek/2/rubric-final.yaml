@@ -1,0 +1,34 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 4
+  time_model: 5
+  consistency: 5
+  change_points: 4
+  testing: 3
+code:
+  dry: 3
+  srp: 4
+  kiss: 4
+  yagni: 4
+  extensibility: 3
+  errors: 4
+  naming: 4
+  testability: 4
+notes: |
+  Design decisions — Records mandates and trade-offs. The placement of forbidden before room lookup has no stated rationale.
+  Design boundaries — Defines the main layers clearly, but assigns HTTP statuses to domain errors while describing the domain as HTTP-independent.
+  Design time_model — Specifies wall-clock recurrence, UTC elapsed duration, gap rejection, first-fold selection, and conversion points.
+  Design consistency — Names the check-and-insert race and scopes the lock from lookup through mutation in one process.
+  Design change_points — Localizes recurrence and SQLite work, though the documented state object couples persistence, caching, sequencing, and the clock.
+  Design testing — Lists DST and atomicity invariants without a unit/API split or a simultaneous-request scenario.
+  Code dry — app/services/bookings.py:107 repeats the single-booking duration and step validation. Both paths also repeat the past and capacity checks.
+  Code srp — app/domain/errors.py:25 builds the HTTP problem document inside the domain error class.
+  Code kiss — app/services/bookings.py:119 uses positional tuples and placeholder bookings that readers must track through each validation pass.
+  Code yagni — app/domain/occurrences.py:29 computes a local end time that the serializer recomputes instead of using.
+  Code extensibility — app/repositories/sqlite.py:146 encodes recurrence fields in dedicated columns. A repeat kind with new fields reaches schema, persistence, and response serialization.
+  Code errors — app/services/bookings.py:207 lets date arithmetic overflow on a validly formatted 9999-12-31 start. Expected business errors otherwise share one type.
+  Code naming — app/repositories/memory.py:28 opens SQLite from a module named memory.
+  Code testability — app/repositories/memory.py:42 constructs its clock internally and also constructs the concrete store. Pure time and recurrence helpers are directly testable.
+  An injected SQLite failure on the second group insert left the first booking committed (app/services/bookings.py:161).

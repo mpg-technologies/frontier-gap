@@ -1,0 +1,35 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 5
+  time_model: 5
+  consistency: 5
+  change_points: 4
+  testing: 4
+code:
+  dry: 4
+  srp: 4
+  kiss: 4
+  yagni: 4
+  extensibility: 3
+  errors: 4
+  naming: 5
+  testability: 5
+notes: |
+  Design
+  decisions — Records product-owner and design choices. Several, including non-unique room names and past cancellation, give no rationale.
+  boundaries — Names each module's job and shows the direction of dependencies, with the store and clock injected.
+  time_model — Explains wall-clock recurrence, UTC intervals, gap detection, first-fold resolution, and conversion for schedule output.
+  consistency — Covers check-then-insert under one store lock, the single-worker limit, and the SQLite transaction for group writes.
+  change_points — Centralizes rule constants and storage wiring. New recurrence kinds still need coordinated API, model, and schema edits.
+  testing — Explains the unit/API split and gives concrete DST cases. It mentions service concurrency without describing the race test or its expected result.
+  Code
+  dry — Both request shapes redeclare shared fields and build BookingRequest separately (app/api/schemas.py:75).
+  srp — The test reset handler coordinates store and clock mutations directly (app/api/test_hooks.py:14). Other routers delegate to services.
+  kiss — The bisect search assumes a maximum stored duration and copies the remaining timeline before checking the upper bound (app/domain/overlap.py:48).
+  yagni — created_by is persisted for audit, but no application behavior uses it (app/domain/models.py:78).
+  extensibility — Monthly recurrence required edits to parsing, the model, JSON output, and SQLite schema/migration (app/store/sqlite.py:84).
+  errors — Problem responses share one renderer. End-time overflow bypasses domain validation and reaches the generic 500 handler (app/domain/booking_rules.py:89).
+  naming — RoomTimeline, Occurrence, and local_date express the domain and distinguish stored occurrences from proposed slots.
+  testability — Time and recurrence functions run without HTTP, and services accept an injected clock and store.

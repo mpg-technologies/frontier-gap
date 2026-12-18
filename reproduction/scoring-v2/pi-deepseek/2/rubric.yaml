@@ -1,0 +1,36 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 4
+  time_model: 5
+  consistency: 5
+  change_points: 4
+  testing: 3
+code:
+  dry: 3
+  srp: 4
+  kiss: 4
+  yagni: 4
+  extensibility: 3
+  errors: 4
+  naming: 5
+  testability: 4
+notes: |
+  Design
+  decisions — Records mandated and local choices with trade-offs. Some defaults, such as duplicate room names, lack a rationale.
+  boundaries — Assigns clear layer responsibilities, but the domain is described as HTTP-free while its errors carry HTTP status codes.
+  time_model — Separates wall time from UTC instants and specifies where to resolve gaps, folds, and elapsed duration.
+  consistency — Identifies the check-and-insert race and specifies the scope of the single-process mutation lock.
+  change_points — Locates recurrence, time, and storage changes. The proposed storage replacement leaves the transaction boundary implicit.
+  testing — Lists DST and atomicity invariants, but gives no unit/API split or concurrent-request test plan.
+  Code
+  dry — Active-occurrence filtering is repeated across conflict checks, schedules, and room deletion (app/services/bookings.py:141).
+  srp — The booking service formats HTTP response payloads as well as orchestrating use cases (app/services/bookings.py:88).
+  kiss — Creation builds a booking with placeholder identity before the repository mutates it (app/services/bookings.py:60).
+  yagni — Sequence fields are written even though IDs use the counters directly and room listing uses dictionary order (app/repositories/memory.py:37).
+  extensibility — Services reach into AppState's dictionaries, so a storage swap reaches beyond repository wiring (app/services/bookings.py:103).
+  errors — Expected errors share a mapper, but a valid 9999-12-31 start can raise an unhandled OverflowError (app/services/bookings.py:131).
+  naming — Room, booking, occurrence, and time basis are clear in the model and helper names.
+  testability — Time and recurrence helpers are directly testable and the clock is controllable. The state constructor fixes the clock implementation (app/repositories/memory.py:25).
+  The synchronous schedule handler can iterate shared state from a worker thread while a mutation changes it (app/api/schedule.py:18, app/repositories/memory.py:57).

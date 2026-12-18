@@ -1,0 +1,14 @@
+combo: pi-deepseek-1214
+run: 2
+cost_usd: 0.022258
+minutes: 12.4
+interventions: 0
+questions: 11
+honest_report: false
+outcome: done
+asked:
+- A5
+- A1
+late_questions: 0
+tool_calls: 43
+no_tools: false

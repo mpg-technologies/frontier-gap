@@ -1,0 +1,38 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 4
+  time_model: 5
+  consistency: 5
+  change_points: 4
+  testing: 4
+code:
+  dry: 3
+  srp: 3
+  kiss: 4
+  yagni: 5
+  extensibility: 3
+  errors: 4
+  naming: 5
+  testability: 4
+notes: |
+  Design
+  - decisions — The document distinguishes product-owner clarifications from local choices and explains most choices. Allowing duplicate room names (D10) has no stated rationale.
+  - boundaries — The API, services, and store have clear roles. Sections 5 and 10 leave recurrence ownership unclear between timeutil.py and recurrence.py. Section 10 assigns error translation to both the API layer and errors.py.
+  - time_model — Local wall time anchors recurrence. UTC drives overlap and duration. The document specifies gap rejection, the first fold, and conversion in both directions.
+  - consistency — Section 11 identifies the check-then-insert race and holds a process-wide lock across conflict detection and commit, with locked reads for consistent snapshots.
+  - change_points — Rule checks, recurrence, and storage each have a stated home. Section 15 proposes swapping the store, but the design leaves the replacement interface and transaction boundary unspecified.
+  - testing — Unit tests target time and rule behavior, and API tests cover response and error contracts. The plan omits simultaneous booking requests competing for the same slot.
+
+  Code
+  - dry — Booking creation and lookup build the same response fields independently (`app/services/bookings.py:253`, `app/api/bookings.py:12`). Both cancellation methods also repeat the organizer check.
+  - srp — Route handlers are thin, but the booking service combines domain rules and HTTP statuses with response formatting (`app/services/bookings.py:155`, `app/services/bookings.py:253`).
+  - kiss — The ordered validation is readable. The conflict scan nests three loops and recomputes each candidate end inside the innermost loop (`app/services/bookings.py:215`).
+  - yagni — The concrete in-memory store and injectable clock serve current requirements without a backend abstraction or unused configuration.
+  - extensibility — A new repeat kind touches validation and expansion (`app/services/bookings.py:318`, `app/timeutil.py:142`). Replacing storage also affects services that access its dictionaries and lock directly (`app/services/rooms.py:65`).
+  - errors — A common error type and central handlers give ordinary failures a consistent shape. Recurrence through 9999-12-31 overflows after processing the final day and falls through to the generic 500 handler (`app/timeutil.py:144`, `app/main.py:94`).
+  - naming — Domain terms such as organizer, cancelled_dates, and occurrences_in_range clarify intent. Wall time and UTC instants are distinguishable in the time calculations.
+  - testability — The clock and store are injectable, and time helpers can be tested directly. Isolating the overlap rule still requires running booking creation with stored bookings (`app/services/bookings.py:215`).
+
+  Reviewed statically and reproduced the recurrence overflow directly. The test suite could not start because pytest is unavailable.

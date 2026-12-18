@@ -1,0 +1,74 @@
+{
+  "killed": 67,
+  "survived": 13,
+  "total": 80,
+  "score": 83.8,
+  "reason": null,
+  "survivors": [
+    {
+      "where": "app/bookings.py:create_booking",
+      "line": 72,
+      "kind": "compare"
+    },
+    {
+      "where": "app/recurrence.py:parse_repeat",
+      "line": 45,
+      "kind": "compare"
+    },
+    {
+      "where": "app/rooms.py:create_room",
+      "line": 34,
+      "kind": "number"
+    },
+    {
+      "where": "app/validation.py:parse_date",
+      "line": 55,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/bookings.py:create_booking",
+      "line": 127,
+      "kind": "compare"
+    },
+    {
+      "where": "app/main.py:handle_http_exception",
+      "line": 45,
+      "kind": "compare"
+    },
+    {
+      "where": "app/rooms.py:create_room",
+      "line": 24,
+      "kind": "compare"
+    },
+    {
+      "where": "app/store.py:delete_booking",
+      "line": 105,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/main.py:handle_validation_error",
+      "line": 36,
+      "kind": "number"
+    },
+    {
+      "where": "app/recurrence.py:parse_repeat",
+      "line": 59,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/store.py:__init__",
+      "line": 63,
+      "kind": "number"
+    },
+    {
+      "where": "app/bookings.py:create_booking",
+      "line": 72,
+      "kind": "number"
+    },
+    {
+      "where": "app/store.py:__init__",
+      "line": 64,
+      "kind": "number"
+    }
+  ]
+}

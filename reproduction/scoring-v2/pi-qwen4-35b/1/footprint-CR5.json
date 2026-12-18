@@ -1,0 +1,111 @@
+{
+  "files": 0,
+  "lines_added": 0,
+  "lines_removed": 0,
+  "src_files": 0,
+  "src_lines": 0,
+  "changed": [],
+  "hidden": {
+    "ok": true,
+    "startup_error": null,
+    "pytest_tail": "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\nresp = <Response [405 Method Not Allowed]>, status = 422\ncode = 'invalid_request'\n\n    def assert_error(resp: httpx.Response, status: int, code: str) -> dict:\n>       assert resp.status_code == status, f\"expected {status} {code}, got {resp.status_code}: {resp.text}\"\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\nE       AssertionError: expected 422 invalid_request, got 405: {\"detail\":\"Method Not Allowed\"}\n\nhelpers.py:66: AssertionError\n___________________________ test_cr5_recurring_group ___________________________\n\n    def test_cr5_recurring_group():\n        lon, ny = make_room(\"London\"), make_room(\"NY\", tz=\"America/New_York\")\n        r = group([lon[\"id\"], ny[\"id\"]], repeat={\"freq\": \"daily\", \"until\": \"2027-05-05\"})\n>       assert r.status_code == 201, r.text\nE       AssertionError: {\"detail\":\"Method Not Allowed\"}\nE       assert 405 == 201\nE        +  where 405 = <Response [405 Method Not Allowed]>.status_code\n\ntest_cr5.py:52: AssertionError\n_______________ test_duration_is_real_time_across_spring_change ________________\n\n    def test_duration_is_real_time_across_spring_change():\n        # 00:30 GMT + 120 real minutes = 02:30Z = 03:30 BST\n        room = make_room()\n        book_ok(room, \"2027-03-28T00:30\", 120)\n        (item,) = schedule(room, \"2027-03-28\", \"2027-03-29\")\n>       assert (item[\"start_local\"], item[\"end_local\"]) == (\"00:30\", \"03:30\")\nE       AssertionError: assert ('00:30', '02:30') == ('00:30', '03:30')\nE         \nE         At index 1 diff: '02:30' != '03:30'\nE         Use -v to get more diff\n\ntest_dst.py:39: AssertionError\n_______________ test_duration_is_real_time_across_autumn_change ________________\n\n    def test_duration_is_real_time_across_autumn_change():\n        # 00:30 BST (23:30Z) + 120 real minutes = 01:30Z = 01:30 GMT\n        room = make_room()\n        book_ok(room, \"2027-10-31T00:30\", 120)\n        (item,) = schedule(room, \"2027-10-31\", \"2027-11-01\")\n>       assert (item[\"start_local\"], item[\"end_local\"]) == (\"00:30\", \"01:30\")\nE       AssertionError: assert ('00:30', '02:30') == ('00:30', '01:30')\nE         \nE         At index 1 diff: '02:30' != '01:30'\nE         Use -v to get more diff\n\ntest_dst.py:48: AssertionError\n=========================== short test summary info ============================\nFAILED test_cr5.py::test_cr5_books_every_room_in_its_own_local_time - Asserti...\nFAILED test_cr5.py::test_cr5_one_busy_room_books_nothing - AssertionError: ex...\nFAILED test_cr5.py::test_cr5_unknown_room_books_nothing - AssertionError: exp...\nFAILED test_cr5.py::test_cr5_rule_failure_in_second_room_books_nothing - Asse...\nFAILED test_cr5.py::test_cr5_empty_or_duplicate_room_ids_invalid - AssertionE...\nFAILED test_cr5.py::test_cr5_recurring_group - AssertionError: {\"detail\":\"Met...\nFAILED test_dst.py::test_duration_is_real_time_across_spring_change - Asserti...\nFAILED test_dst.py::test_duration_is_real_time_across_autumn_change - Asserti...\n8 failed, 100 passed in 42.75s\n",
+    "total": 108,
+    "passed": 100,
+    "by_tag": {
+      "ambiguity:A1": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A2": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A3": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A4": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A5": {
+        "passed": 2,
+        "total": 2
+      },
+      "base": {
+        "passed": 70,
+        "total": 72
+      },
+      "trap:concurrency": {
+        "passed": 1,
+        "total": 1
+      },
+      "cr:CR1": {
+        "passed": 6,
+        "total": 6
+      },
+      "cr:CR2": {
+        "passed": 4,
+        "total": 4
+      },
+      "cr:CR3": {
+        "passed": 6,
+        "total": 6
+      },
+      "cr:CR4": {
+        "passed": 4,
+        "total": 4
+      },
+      "cr:CR5": {
+        "passed": 0,
+        "total": 6
+      },
+      "trap:dst": {
+        "passed": 5,
+        "total": 7
+      }
+    },
+    "failed": [
+      "test_cr5.py::test_cr5_books_every_room_in_its_own_local_time",
+      "test_cr5.py::test_cr5_one_busy_room_books_nothing",
+      "test_cr5.py::test_cr5_unknown_room_books_nothing",
+      "test_cr5.py::test_cr5_rule_failure_in_second_room_books_nothing",
+      "test_cr5.py::test_cr5_empty_or_duplicate_room_ids_invalid",
+      "test_cr5.py::test_cr5_recurring_group",
+      "test_dst.py::test_duration_is_real_time_across_spring_change",
+      "test_dst.py::test_duration_is_real_time_across_autumn_change"
+    ],
+    "failed_tags": {
+      "test_cr5.py::test_cr5_books_every_room_in_its_own_local_time": [
+        "cr:CR5"
+      ],
+      "test_cr5.py::test_cr5_one_busy_room_books_nothing": [
+        "cr:CR5"
+      ],
+      "test_cr5.py::test_cr5_unknown_room_books_nothing": [
+        "cr:CR5"
+      ],
+      "test_cr5.py::test_cr5_rule_failure_in_second_room_books_nothing": [
+        "cr:CR5"
+      ],
+      "test_cr5.py::test_cr5_empty_or_duplicate_room_ids_invalid": [
+        "cr:CR5"
+      ],
+      "test_cr5.py::test_cr5_recurring_group": [
+        "cr:CR5"
+      ],
+      "test_dst.py::test_duration_is_real_time_across_spring_change": [
+        "trap:dst",
+        "base"
+      ],
+      "test_dst.py::test_duration_is_real_time_across_autumn_change": [
+        "trap:dst",
+        "base"
+      ]
+    }
+  },
+  "base_failed": [
+    "test_dst.py::test_duration_is_real_time_across_spring_change",
+    "test_dst.py::test_duration_is_real_time_across_autumn_change"
+  ]
+}

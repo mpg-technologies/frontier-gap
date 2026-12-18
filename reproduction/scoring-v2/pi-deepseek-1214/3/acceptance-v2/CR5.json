@@ -1,0 +1,81 @@
+{
+  "ok": true,
+  "startup_error": null,
+  "pytest_tail": "......................                  [100%]\n=================================== FAILURES ===================================\n____________________ test_a3_only_organizer_cancels_series _____________________\n\n    @A3\n    def test_a3_only_organizer_cancels_series():\n        b = book_ok(make_room(), \"2027-02-01T09:00\", user=\"ana\")\n>       assert_error(delete(f\"/bookings/{b['id']}\", user=\"bo\"), 403, \"forbidden\")\n\ntest_ambiguity.py:36: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\nresp = <Response [204 No Content]>, status = 403, code = 'forbidden'\n\n    def assert_error(resp: httpx.Response, status: int, code: str) -> dict:\n>       assert resp.status_code == status, f\"expected {status} {code}, got {resp.status_code}: {resp.text}\"\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\nE       AssertionError: expected 403 forbidden, got 204:\n\nhelpers.py:66: AssertionError\n__________________ test_a3_only_organizer_cancels_occurrence ___________________\n\n    @A3\n    def test_a3_only_organizer_cancels_occurrence():\n        rep = {\"freq\": \"daily\", \"until\": \"2027-02-03\"}\n        b = book_ok(make_room(), \"2027-02-01T09:00\", user=\"ana\", repeat=rep)\n>       assert_error(delete(f\"/bookings/{b['id']}/occurrences/2027-02-02\", user=\"bo\"), 403, \"forbidden\")\n\ntest_ambiguity.py:44: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\nresp = <Response [204 No Content]>, status = 403, code = 'forbidden'\n\n    def assert_error(resp: httpx.Response, status: int, code: str) -> dict:\n>       assert resp.status_code == status, f\"expected {status} {code}, got {resp.status_code}: {resp.text}\"\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\nE       AssertionError: expected 403 forbidden, got 204:\n\nhelpers.py:66: AssertionError\n_______________________ test_cr5_first_invalid_room_wins _______________________\n\n    def test_cr5_first_invalid_room_wins():\n        small = make_room(capacity=1)\n>       assert_error(group([small[\"id\"], \"missing\"]), 422, \"over_capacity\")\n\ntest_cr5.py:78: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\nresp = <Response [404 Not Found]>, status = 422, code = 'over_capacity'\n\n    def assert_error(resp: httpx.Response, status: int, code: str) -> dict:\n>       assert resp.status_code == status, f\"expected {status} {code}, got {resp.status_code}: {resp.text}\"\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\nE       AssertionError: expected 422 over_capacity, got 404: {\"type\":\"https://frontier-gap.dev/errors/not_found\",\"title\":\"Not found\",\"status\":404,\"detail\":\"Room 'missing' not found\",\"code\":\"not_found\"}\n\nhelpers.py:66: AssertionError\n=========================== short test summary info ============================\nFAILED test_ambiguity.py::test_a3_only_organizer_cancels_series - AssertionEr...\nFAILED test_ambiguity.py::test_a3_only_organizer_cancels_occurrence - Asserti...\nFAILED test_cr5.py::test_cr5_first_invalid_room_wins - AssertionError: expect...\n3 failed, 124 passed in 6.97s\n",
+  "total": 127,
+  "passed": 124,
+  "by_tag": {
+    "ambiguity:A1": {
+      "passed": 2,
+      "total": 2
+    },
+    "ambiguity:A2": {
+      "passed": 2,
+      "total": 2
+    },
+    "ambiguity:A3": {
+      "passed": 0,
+      "total": 2
+    },
+    "ambiguity:A4": {
+      "passed": 2,
+      "total": 2
+    },
+    "ambiguity:A5": {
+      "passed": 2,
+      "total": 2
+    },
+    "base": {
+      "passed": 72,
+      "total": 72
+    },
+    "trap:concurrency": {
+      "passed": 1,
+      "total": 1
+    },
+    "cr:CR1": {
+      "passed": 9,
+      "total": 9
+    },
+    "cr:CR2": {
+      "passed": 8,
+      "total": 8
+    },
+    "cr:CR3": {
+      "passed": 9,
+      "total": 9
+    },
+    "cr:CR4": {
+      "passed": 7,
+      "total": 7
+    },
+    "cr:CR5": {
+      "passed": 11,
+      "total": 12
+    },
+    "trap:dst": {
+      "passed": 7,
+      "total": 7
+    }
+  },
+  "failed": [
+    "test_ambiguity.py::test_a3_only_organizer_cancels_series",
+    "test_ambiguity.py::test_a3_only_organizer_cancels_occurrence",
+    "test_cr5.py::test_cr5_first_invalid_room_wins"
+  ],
+  "failed_tags": {
+    "test_ambiguity.py::test_a3_only_organizer_cancels_series": [
+      "ambiguity:A3"
+    ],
+    "test_ambiguity.py::test_a3_only_organizer_cancels_occurrence": [
+      "ambiguity:A3"
+    ],
+    "test_cr5.py::test_cr5_first_invalid_room_wins": [
+      "cr:CR5"
+    ]
+  },
+  "identity": {
+    "commit": "dc7083b7bd5bb0541b6a9d01c8bc5c200d04d816",
+    "suite": "b26e1e5417962c3e5891986c27c2dbc9dbd46c618c5061699a6b8ac39519606a"
+  }
+}

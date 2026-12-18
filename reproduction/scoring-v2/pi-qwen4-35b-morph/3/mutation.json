@@ -1,0 +1,34 @@
+{
+  "killed": 75,
+  "survived": 5,
+  "total": 80,
+  "score": 93.8,
+  "reason": null,
+  "survivors": [
+    {
+      "where": "app/store.py:__init__",
+      "line": 24,
+      "kind": "number"
+    },
+    {
+      "where": "app/recurrence.py:parse_repeat",
+      "line": 94,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/api/testhooks.py:set_clock",
+      "line": 34,
+      "kind": "compare"
+    },
+    {
+      "where": "app/conflicts.py:conflicts_with",
+      "line": 84,
+      "kind": "compare"
+    },
+    {
+      "where": "app/store.py:__init__",
+      "line": 23,
+      "kind": "number"
+    }
+  ]
+}

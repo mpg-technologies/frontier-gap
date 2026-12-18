@@ -1,0 +1,83 @@
+{
+  "files": 10,
+  "lines_added": 418,
+  "lines_removed": 75,
+  "src_files": 6,
+  "src_lines": 251,
+  "changed": [
+    "app/api/bookings.py",
+    "app/api/errors.py",
+    "app/api/schemas.py",
+    "app/domain/errors.py",
+    "app/services/bookings.py",
+    "app/storage/sqlite.py",
+    "contract.md",
+    "docs/design.md",
+    "tests/api/test_group_bookings.py",
+    "tests/services/test_concurrency.py"
+  ],
+  "hidden": {
+    "ok": true,
+    "startup_error": null,
+    "pytest_tail": "........................................................................ [ 66%]\n....................................                                     [100%]\n108 passed in 43.60s\n",
+    "total": 108,
+    "passed": 108,
+    "by_tag": {
+      "ambiguity:A1": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A2": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A3": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A4": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A5": {
+        "passed": 2,
+        "total": 2
+      },
+      "base": {
+        "passed": 72,
+        "total": 72
+      },
+      "trap:concurrency": {
+        "passed": 1,
+        "total": 1
+      },
+      "cr:CR1": {
+        "passed": 6,
+        "total": 6
+      },
+      "cr:CR2": {
+        "passed": 4,
+        "total": 4
+      },
+      "cr:CR3": {
+        "passed": 6,
+        "total": 6
+      },
+      "cr:CR4": {
+        "passed": 4,
+        "total": 4
+      },
+      "cr:CR5": {
+        "passed": 6,
+        "total": 6
+      },
+      "trap:dst": {
+        "passed": 7,
+        "total": 7
+      }
+    },
+    "failed": [],
+    "failed_tags": {}
+  },
+  "base_failed": []
+}

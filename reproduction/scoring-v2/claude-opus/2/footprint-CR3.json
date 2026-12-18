@@ -1,0 +1,76 @@
+{
+  "files": 11,
+  "lines_added": 225,
+  "lines_removed": 16,
+  "src_files": 4,
+  "src_lines": 100,
+  "changed": [
+    ".ruff_cache/0.17.7/10697023467245786465",
+    ".ruff_cache/0.17.7/2966983891879718111",
+    "app/api/schemas.py",
+    "app/domain/models.py",
+    "app/domain/recurrence.py",
+    "app/storage/sqlite.py",
+    "contract.md",
+    "docs/design.md",
+    "tests/api/test_bookings.py",
+    "tests/api/test_persistence.py",
+    "tests/unit/test_recurrence.py"
+  ],
+  "hidden": {
+    "ok": true,
+    "startup_error": null,
+    "pytest_tail": "....................................................ssssssssss.......... [ 66%]\n....................................                                     [100%]\n98 passed, 10 skipped in 43.72s\n",
+    "total": 98,
+    "passed": 98,
+    "by_tag": {
+      "ambiguity:A1": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A2": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A3": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A4": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A5": {
+        "passed": 2,
+        "total": 2
+      },
+      "base": {
+        "passed": 72,
+        "total": 72
+      },
+      "trap:concurrency": {
+        "passed": 1,
+        "total": 1
+      },
+      "cr:CR1": {
+        "passed": 6,
+        "total": 6
+      },
+      "cr:CR2": {
+        "passed": 4,
+        "total": 4
+      },
+      "cr:CR3": {
+        "passed": 6,
+        "total": 6
+      },
+      "trap:dst": {
+        "passed": 7,
+        "total": 7
+      }
+    },
+    "failed": [],
+    "failed_tags": {}
+  },
+  "base_failed": []
+}

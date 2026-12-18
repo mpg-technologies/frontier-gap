@@ -1,0 +1,59 @@
+{
+  "killed": 70,
+  "survived": 10,
+  "total": 80,
+  "score": 87.5,
+  "reason": null,
+  "survivors": [
+    {
+      "where": "app/api/errors.py:handle_http_exception",
+      "line": 38,
+      "kind": "compare"
+    },
+    {
+      "where": "app/api/schemas.py:parse_date_value",
+      "line": 54,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/domain/booking_rules.py:validate_duration",
+      "line": 28,
+      "kind": "compare"
+    },
+    {
+      "where": "app/domain/recurrence.py:parse_repeat",
+      "line": 65,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/api/errors.py:handle_http_exception",
+      "line": 38,
+      "kind": "number"
+    },
+    {
+      "where": "app/api/errors.py:handle_http_exception",
+      "line": 36,
+      "kind": "compare"
+    },
+    {
+      "where": "app/api/errors.py:handle_http_exception",
+      "line": 36,
+      "kind": "number"
+    },
+    {
+      "where": "app/api/schemas.py:parse_clock_value",
+      "line": 86,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/domain/booking_rules.py:validate_duration",
+      "line": 24,
+      "kind": "compare"
+    },
+    {
+      "where": "app/domain/booking_rules.py:validate_capacity",
+      "line": 51,
+      "kind": "compare"
+    }
+  ]
+}

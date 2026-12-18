@@ -1,0 +1,33 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 4
+  time_model: 4
+  consistency: 4
+  change_points: 5
+  testing: 4
+code:
+  dry: 4
+  srp: 4
+  kiss: 4
+  yagni: 4
+  extensibility: 3
+  errors: 3
+  naming: 4
+  testability: 5
+notes: |
+  design.decisions — §12 distinguishes product-owner input from delegated choices. Several early choices, including unknown keys and null repeat, have little rationale.
+  design.boundaries — §3 assigns clear module roles, though request validation is assigned to both the route handlers and the services.
+  design.time_model — §5 explains room-local starts, UTC comparisons, gap rejection and the earlier fold. Its resolver pseudocode returns the zoned value despite promising UTC.
+  design.consistency — §10 names the check-then-act race and scopes the lock to one worker. §12.26 leaves the transaction boundary for all-or-nothing group persistence unspecified.
+  design.change_points — §12.22–24 identifies local changes for slot rules, recurrence and SQLite and explains why occurrence consumers stay independent of repeat kinds.
+  design.testing — §13 gives unit and HTTP cases for DST, overlaps and restart survival. It omits a test with simultaneous requests competing for the same slot.
+  code.dry — Single and group creation share validation and conflict checks, but repeat the Booking constructor (app/bookings.py:275).
+  code.srp — Routes delegate to services, but the booking service also formats the HTTP response payload (app/bookings.py:341).
+  code.kiss — The validation sequence is readable, but the three nested conflict loops zip parallel lists and recalculate each proposed end inside the scan (app/bookings.py:182).
+  code.yagni — Monthly expansion carries a None fallback for a day that always exists for the supported week values (app/recurrence.py:190).
+  code.extensibility — Occurrence consumers share a generator, but a repeat kind with new fields touches parsing, expansion, response echo, the model and frequency-specific SQLite mapping (app/persistence.py:99).
+  code.errors — Problem rendering is centralized, but recurrence can overflow past 9999-12-31 and bypass the application error envelope (app/recurrence.py:203).
+  code.naming — Domain names are mostly clear. read_json_object accepts any JSON value, including arrays and scalars (app/api/deps.py:19).
+  code.testability — Time resolution and recurrence are callable directly, and booking services take an explicit clock and store.

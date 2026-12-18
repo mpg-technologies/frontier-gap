@@ -1,0 +1,38 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 5
+  time_model: 4
+  consistency: 5
+  change_points: 5
+  testing: 4
+code:
+  dry: 4
+  srp: 3
+  kiss: 4
+  yagni: 4
+  extensibility: 3
+  errors: 3
+  naming: 4
+  testability: 4
+notes: |
+  Design
+  - Decisions: §12 distinguishes product-owner input from delegated choices. Some delegated choices, such as accepting null repeats, lack a rationale.
+  - Boundaries: §3 gives modules distinct jobs and describes routes calling services over the store.
+  - Time model: §5 specifies room-local wall time, gap rejection, the earlier fold and UTC arithmetic. Its `return f0` pseudocode returns a room-zoned datetime where the text promises UTC.
+  - Consistency: §10 names the check-then-act race and puts conflict checking and insertion under a single store lock within one worker.
+  - Change points: §§3–6 isolate booking rules, recurrence and storage in concrete modules.
+  - Testing: §13 assigns date logic to unit tests and contract behavior to HTTP tests, with detailed DST cases. It omits simultaneous conflicting writes.
+
+  Code
+  - DRY: `app/main.py:37` repeats the error envelope for framework validation even though ApiError already renders it.
+  - SRP: `app/schedule.py:43` builds the HTTP response fields in the function that queries and expands the schedule.
+  - KISS: `app/bookings.py:140` nests another loop inside the existing-booking and occurrence loops, recomputing each new occurrence's end for each comparison.
+  - YAGNI: `app/store.py:52` defines an unused booking sequence field.
+  - Extensibility: `app/bookings.py:134` makes the service own the store's lock scope. A transactional backend would require edits in the services that manage these locks. Repeat-kind changes are mostly local to recurrence.
+  - Errors: `app/recurrence.py:42` catches every Exception from date parsing and can misreport unexpected failures as invalid_repeat. Most expected failures share ApiError.
+  - Naming: `app/api/deps.py:19` names the helper read_json_object, though it accepts any JSON value.
+  - Testability: `app/bookings.py:143` embeds the overlap predicate in the lock-held creation flow, so testing it requires the booking use case. Clock and store are passed explicitly, and time resolution is independently callable.
+
+  Verification: Source review. The test suite could not start because pytest is unavailable.

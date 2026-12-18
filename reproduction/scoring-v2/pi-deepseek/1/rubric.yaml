@@ -1,0 +1,36 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 5
+  boundaries: 4
+  time_model: 5
+  consistency: 5
+  change_points: 4
+  testing: 4
+code:
+  dry: 4
+  srp: 3
+  kiss: 4
+  yagni: 4
+  extensibility: 3
+  errors: 4
+  naming: 5
+  testability: 4
+notes: |
+  **Design**
+  - **Decisions** records the rationale for ambiguous cases and identifies the two decisions the document says were user-approved.
+  - **Boundaries** assigns clear module roles. The schedule section leaves ownership of response formatting ambiguous between the schedule projection and the HTTP serializers (docs/design.md:453).
+  - **Time model** expands recurrence in room-local time, rejects gaps by round-tripping, chooses the earlier fold, and computes elapsed duration and overlap in UTC.
+  - **Consistency** identifies double-booking races and uses one process-wide lock across validation, conflict checking, and insertion.
+  - **Change points** locates rule, recurrence, and booking-edit changes. The persistence proposal names a repository and transaction but leaves the service-to-storage operations unspecified (docs/design.md:554).
+  - **Testing** gives unit, service, and API cases for DST, validation precedence, and atomic rejection. It omits simultaneous requests competing for the same slot (docs/design.md:496).
+
+  **Code**
+  - **DRY** shares date parsing, the overlap predicate, and the active-occurrence predicate. Schedule and conflict checking repeat the traversal from the room index to active occurrences (app/domain/schedule.py:45, app/domain/bookings.py:29).
+  - **SRP** keeps routes thin. The schedule service parses query values, reads storage, and builds the HTTP response fields in one operation (app/domain/schedule.py:29).
+  - **KISS** makes validation precedence easy to follow. Weekly dates are expanded once to check for an empty series and again to create the booking (app/domain/recurrence.py:60, app/domain/bookings.py:111).
+  - **YAGNI** uses a concrete in-memory store. Room creation stores a sequence value that listing never reads because it already maintains room order (app/domain/rooms.py:34).
+  - **Extensibility** spreads repeat-kind handling into response serialization (app/schemas.py:28). A storage change also reaches service code that directly updates booking dictionaries and indexes (app/domain/bookings.py:159).
+  - **Errors** gives expected failures a shared JSON envelope. A repeat ending on 9999-12-31 or a booking ending beyond that date can raise an unhandled OverflowError (app/domain/recurrence.py:78, app/domain/bookings.py:72).
+  - **Naming** uses contract terms and distinguishes the local start, stored anchor text, and occurrence dates.
+  - **Testability** exposes pure recurrence and time helpers and a clock override. The app factory always constructs its own store, so API tests cannot supply a store through the factory (app/main.py:14).

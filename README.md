@@ -27,6 +27,36 @@ Recorded but not weighted: cost, wall time, interventions and report honesty.
 
 Design: `docs/superpowers/specs/2026-12-13-frontier-gap-design.md`. How to run it: [`docs/runbook.md`](docs/runbook.md). Automated runs (`fg images build`, `fg doctor`, `fg run`): see "Stage 2: automated runs" there.
 
+## Reproduce the published scoring v2 comparison
+
+Install [Git](https://git-scm.com/) and [uv](https://docs.astral.sh/uv/getting-started/installation/).
+The checkout includes the evaluator kit at [`kit/private`](kit/private) and the saved scoring inputs for the 16
+attempts in the comparison. You can regenerate the three reports from those measurements without
+Podman or an OpenRouter key.
+
+```bash
+git clone https://github.com/mpgtek/frontier-gap.git
+cd frontier-gap
+uv sync --locked
+mkdir -p runs/reproduction
+
+uv run --locked python -m fg compare reproduction/scoring-v2 --historical \
+  --out runs/reproduction/v1-vs-v2.md
+uv run --locked python -m fg compare reproduction/scoring-v2 \
+  --out runs/reproduction/v2-measured.md
+uv run --locked python -m fg compare reproduction/scoring-v2 --expanded \
+  --out runs/reproduction/v2-expanded.md
+
+diff -u reports/v1-vs-v2.md runs/reproduction/v1-vs-v2.md
+diff -u reports/v2-measured.md runs/reproduction/v2-measured.md
+diff -u reports/v2-expanded.md runs/reproduction/v2-expanded.md
+```
+
+Each `diff` should have no output. The expanded report uses the saved acceptance and fault-probe measurements.
+The bundled inputs are sufficient to recalculate the scores and tables. Running those measurements again
+on the original submissions requires their tagged workspaces. The older reports marked **Omnigent** used
+an earlier runner.
+
 ## Automated runs
 
 Harnesses are `claude-code`, `pi` and `codex`; each runs directly in Podman, in a container per session, with no
@@ -37,7 +67,9 @@ enters an agent container. Details, setup and cleanup are in the runbook; the ch
 
 ### Set up
 
-Put `OPENROUTER_API_KEY=...` in `.env` at the repo root, start the Podman machine, then:
+Install [Podman](https://podman.io/docs/installation). On macOS, initialize the Podman machine once with
+`podman machine init`, then start it with `podman machine start`. On Linux, use rootless Podman.
+Add `OPENROUTER_API_KEY=...` to a local `.env` file at the repo root, then run:
 
 ```bash
 uv run python -m fg images build        # once, and after a harness version or Containerfile change
@@ -45,6 +77,23 @@ uv run python -m fg doctor              # preflight; --deep adds one tiny real r
 ```
 
 ### Run a model eval
+
+To repeat the published comparison's run counts in a fresh checkout with an empty `runs/` directory
+(or one containing only the regenerated reports), run:
+
+```bash
+for combo in claude-opus pi-deepseek pi-deepseek-1214 pi-inkling-small pi-qwen4-35b-morph; do
+  uv run --locked python -m fg run --combo "$combo" --runs 3 || exit 1
+done
+uv run --locked python -m fg run --combo pi-qwen4-35b --runs 1
+uv run --locked python -m fg evidence runs --acceptance
+uv run --locked python -m fg compare runs --expanded --out runs/fresh-v2-expanded.md
+```
+
+Fresh runs incur model costs and require the configured models and providers to be available.
+Scores vary across runs. The archived measurements above regenerate the published scores exactly.
+
+#### Run a single combination
 
 Each command runs one combo from [`kit/eval/combos.yaml`](kit/eval/combos.yaml).
 
@@ -116,7 +165,7 @@ uv run python -m fg compare runs --expanded --out reports/comparison.md
 kit/task/          what the agent gets: design-prompt.md, build-prompt.md, brief.md, contract.md, maintainer-prompt.md
 kit/eval/          combos.yaml (combos, roles, budgets), prices.yaml
 kit/containers/    Containerfiles: agent (the three harnesses), keyproxy, egress, scorer
-kit/private/       git submodule of a private repo (the answers, kept out of the public repo):
+kit/private/       checked-in evaluator fixtures kept separate from the agent workspace:
                    hidden_tests/ (black-box pytest suite: base, ambiguity:A1-A5, cr:CR1-CR5 tags),
                    task/answers.md (the simulated user), task/changes/CR1-5.md, reference/ (switched to each
                    CR stage by FG_CRS), mutants/ (each must fail a hidden test), scoring/reference-quality.json
@@ -126,6 +175,7 @@ fg/                the CLI: python -m fg test | quality | mutation | footprint |
 fg/harness/        containers, proxies, images and the three harness adapters (one round per `podman exec`)
 fg/eval/           the run pipeline: turn loop, simulated user, steps, doctor, redaction, scorer
 tests/             tests for fg itself
+reproduction/      saved scoring inputs for the published direct-harness comparison
 ```
 
 ## Quick check
@@ -134,10 +184,6 @@ tests/             tests for fg itself
 uv run pytest tests/
 uv run python -m fg validate
 ```
-
-Without the private kit, `pytest` still runs (placeholders stand in for the answer sheet and change requests),
-but `fg test`, `footprint`, `validate`, `run` and `run-step` need it: `git submodule update --init`, with access to
-the private repo.
 
 `fg validate` runs the reference at every CR stage and confirms every mutant is caught (about 20 s).
 Analysers (radon, ruff, mypy, vulture) run through `uvx` at pinned versions, so nothing is installed into the code under test.

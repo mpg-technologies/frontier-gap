@@ -1,0 +1,34 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 4
+  time_model: 5
+  consistency: 3
+  change_points: 4
+  testing: 4
+code:
+  dry: 3
+  srp: 3
+  kiss: 3
+  yagni: 4
+  extensibility: 3
+  errors: 3
+  naming: 4
+  testability: 4
+notes: |
+  Design decisions — D1–D16 give reasons and attribute several choices to the product owner. D10 still specifies in-memory storage alongside D14's SQLite amendment.
+  Design boundaries — Routers delegate to domain modules and storage owns state. Section 8 also describes HTTP schemas shared with the domain.
+  Design time_model — Section 3 distinguishes local recurrence from UTC overlap and specifies the first fold, gap detection, and response conversion.
+  Design consistency — Sections 4 and 8 describe all-or-nothing validation and a store lock. The lock's scope across overlap checking and insertion is unspecified.
+  Design change_points — Rules, recurrence, and storage have clear homes. D15 records a recurrence change that also required schema and persistence edits.
+  Design testing — Section 11 assigns DST and recurrence to unit tests and endpoint semantics to API tests. It omits concurrent submissions.
+  Code dry — app/domains/bookings.py:92 resolves candidate occurrence instants separately from the shared expansion for stored bookings. Both paths also compute occurrence ends.
+  Code srp — app/domains/bookings.py:46 handles validation, conflict detection, persistence orchestration, and response formatting in one function.
+  Code kiss — app/domains/bookings.py:116 uses three nested conflict loops and recreates the candidate date/start pairs for each existing occurrence.
+  Code yagni — app/storage.py:59 retains an unused copy of the database path. The SQLite option itself supports the documented persistence change.
+  Code extensibility — app/storage.py:81 shows a recurrence kind requiring a schema migration in addition to parsing, expansion, and response serialization changes.
+  Code errors — app/main.py:22 registers handlers for domain and validation errors. Framework 404 and 405 responses bypass the shared problem-details format.
+  Code naming — app/storage.py:48 calls the store InMemoryStore even when it writes through to SQLite. Other domain names are generally clear.
+  Code testability — app/domains/bookings.py:46 accepts a store and clock. Testing the full policy still requires a store and an HTTP request model.
+  Review basis — The design records amendments to the checked-in contract. The review used source inspection and a standard-library DST check. The test suite was not run because FastAPI and pytest are absent.

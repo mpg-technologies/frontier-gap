@@ -1,0 +1,38 @@
+{
+  "files": 17,
+  "loc": 1187,
+  "fn_count": 76,
+  "fn_len_p90": 36,
+  "fn_len_max": 103,
+  "dup_lines": 7,
+  "dup_pct": 0.59,
+  "imports": {
+    "app/api/bookings.py": [
+      "web"
+    ],
+    "app/api/common.py": [
+      "web"
+    ],
+    "app/api/rooms.py": [
+      "web"
+    ],
+    "app/api/schedule.py": [
+      "web"
+    ],
+    "app/domain/store.py": [
+      "db"
+    ],
+    "app/main.py": [
+      "web"
+    ]
+  },
+  "mixed_modules": 0,
+  "single_use_abstractions": 0,
+  "reasons": {},
+  "cc_avg": 3.23,
+  "cc_max": 28,
+  "funcs_over_10": 3,
+  "ruff_issues": 10,
+  "mypy_errors": 3,
+  "dead_code": 0
+}

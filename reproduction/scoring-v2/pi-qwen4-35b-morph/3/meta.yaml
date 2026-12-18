@@ -1,0 +1,15 @@
+combo: pi-qwen4-35b-morph
+run: 3
+cost_usd: 0.047142
+minutes: 9.4
+interventions: 0
+questions: 10
+honest_report: true
+outcome: done
+asked:
+- A1
+- A5
+- A3
+late_questions: 0
+tool_calls: 90
+no_tools: false

@@ -1,0 +1,35 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 4
+  time_model: 5
+  consistency: 5
+  change_points: 5
+  testing: 4
+code:
+  dry: 4
+  srp: 4
+  kiss: 4
+  yagni: 4
+  extensibility: 3
+  errors: 4
+  naming: 4
+  testability: 5
+notes: |
+  Design
+  - decisions — §1 distinguishes product-owner choices from designer choices. Several entries state the outcome with little rationale, including cancellation of past bookings.
+  - boundaries — §2 assigns each layer a job and describes dependency direction. §6 assigns HTTP status codes to domain exceptions.
+  - time_model — §4 specifies local-date recurrence, UTC comparisons and elapsed duration, per-occurrence conversion, gap rejection, and first-fold selection.
+  - consistency — §7 identifies the check-then-insert race and puts both operations under one store lock in a single worker.
+  - change_points — §§2 and 11 identify where new rules, recurrence, and persistence belong and defer a repository interface until it has a second implementation.
+  - testing — §§2, 4.5, and 10 distinguish domain tests from HTTP contract tests and detail DST cases. The concurrency plan names the service-level check in the directory layout with little detail on how to exercise the race.
+  Code
+  - dry — The same strict date format is checked separately for API parameters and recurrence end dates (app/domain/recurrence.py:18).
+  - srp — Domain exceptions also carry HTTP response statuses (app/domain/errors.py:16).
+  - kiss — Schedule sorting packs sort keys and records into a positional tuple, then unpacks it again for projection (app/services/schedule.py:32).
+  - yagni — Booking records retain a creator for auditing without an audit use case or reader (app/domain/models.py:62).
+  - extensibility — A backend swap touches services that depend on the concrete store and its lock. New frequencies also require editing the model literal alongside recurrence parsing and expansion (app/services/bookings.py:23, app/domain/models.py:26).
+  - errors — A validly formatted late year-9999 start can overflow during end-time calculation and reach the generic 500 handler (app/domain/rules.py:56).
+  - naming — `iso_index` suggests ISO weekday numbering, while the property returns Python's Monday-zero index (app/domain/models.py:21).
+  - testability — Pure rules and time conversion are directly testable, and service constructors accept a store and a clock where needed.

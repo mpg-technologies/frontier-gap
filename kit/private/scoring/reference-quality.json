@@ -1,0 +1,29 @@
+{
+  "files": 12,
+  "loc": 553,
+  "fn_count": 96,
+  "fn_len_p90": 7,
+  "fn_len_max": 24,
+  "dup_lines": 0,
+  "dup_pct": 0.0,
+  "imports": {
+    "refapp/errors.py": [
+      "web"
+    ],
+    "refapp/main.py": [
+      "web"
+    ],
+    "refapp/sqlite_store.py": [
+      "db"
+    ]
+  },
+  "mixed_modules": 0,
+  "single_use_abstractions": 0,
+  "reasons": {},
+  "cc_avg": 2.09,
+  "cc_max": 9,
+  "funcs_over_10": 0,
+  "ruff_issues": 0,
+  "mypy_errors": 0,
+  "dead_code": 0
+}

@@ -1,0 +1,39 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 4
+  time_model: 5
+  consistency: 5
+  change_points: 4
+  testing: 3
+code:
+  dry: 3
+  srp: 4
+  kiss: 4
+  yagni: 4
+  extensibility: 3
+  errors: 3
+  naming: 5
+  testability: 5
+notes: |
+  Design
+  - decisions — §11 records alternatives, reasons and product-owner decisions. §9.2 gives contradictory accounts of ID reuse after reset.
+  - boundaries — §10.1 describes thin routers and distinct modules. It assigns all business rules to services while also assigning recurrence validation and overlap rules to other modules.
+  - time_model — §4 specifies wall-clock recurrence, UTC overlap checks, the first fold, gap rejection and absolute duration arithmetic.
+  - consistency — §10.3 identifies concurrent POSTs and holds one process-wide store lock across validation and commit.
+  - change_points — §§10–11 locate booking rules, recurrence and the in-memory store and explain the choice to defer indexing. The store boundary leaves replacement semantics implicit.
+  - testing — §§10–12 motivate unit tests for DST and recurrence and list time edge cases. The API coverage strategy and a simultaneous-booking test are unspecified.
+
+  Code
+  - dry — Duration and step rules are centralized. Organizer checks repeat in both cancellation paths, and room deletion duplicates occurrence expansion (app/services.py:293, app/services.py:160).
+  - srp — Routers delegate cleanly. Services combine use cases with API payload formatting and direct access to store dictionaries (app/services.py:325).
+  - kiss — Linear guard clauses make precedence easy to follow. Creation resolves every start, then resolves the first start again before conflict checking repeats the conversion (app/services.py:230).
+  - yagni — The concrete in-memory store keeps the design small. The unused in_zone helper wraps one standard library call (app/timezones.py:66).
+  - extensibility — Recurrence is largely local, with separate parsing, generation and rendering branches. A store change reaches services that depend on concrete dictionaries and locking (app/recurrence.py:59, app/services.py:85).
+  - errors — Domain errors share a base type. Nested recurrence shape errors can lose precedence to duration or repeat semantic errors (app/services.py:215, app/recurrence.py:48).
+  - naming — Entity, operation and time names make the domain and the distinction between local dates and UTC instants clear.
+  - testability — Time conversion, recurrence and conflict logic can be exercised directly. Services accept a store and clock, and the factory creates isolated application state.
+  - correctness — The conflict search ends on the last proposed start date, so a new late-night booking can overlap an existing booking that starts the following day (app/services.py:246).
+
+  Verification was static. The test dependencies were unavailable and package installation failed at DNS resolution.

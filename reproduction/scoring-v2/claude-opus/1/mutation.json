@@ -1,0 +1,24 @@
+{
+  "killed": 64,
+  "survived": 3,
+  "total": 67,
+  "score": 95.5,
+  "reason": null,
+  "survivors": [
+    {
+      "where": "app/domain/booking_rules.py:_check_capacity",
+      "line": 92,
+      "kind": "compare"
+    },
+    {
+      "where": "app/domain/overlap.py:remove",
+      "line": 37,
+      "kind": "compare"
+    },
+    {
+      "where": "app/api/schemas.py:_describe",
+      "line": 105,
+      "kind": "boolop"
+    }
+  ]
+}

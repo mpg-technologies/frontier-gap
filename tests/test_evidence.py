@@ -5,8 +5,8 @@ import pytest
 
 from fg import evidence, tagplugin
 from fg.runner import _summarise
-from fg.score_v2 import score
-from test_score_v2 import run  # noqa: F401
+from fg.scoring import score
+from test_scoring import run  # noqa: F401
 
 
 def stages():
@@ -33,7 +33,7 @@ def test_regression_and_new_faults_are_disjoint():
 
 
 def test_measured_points_and_invalid_replay(run):
-    path = run / "test-evidence-v2.json"
+    path = run / "test-evidence.json"
     measured = evidence.summarize(stages())
     path.write_text(json.dumps(measured))
     assert score(run)["total"] == 92.7
@@ -44,8 +44,8 @@ def test_measured_points_and_invalid_replay(run):
 
 
 def test_replay_preserves_original_and_checks_tags(run):
-    (run / "test-evidence-v2.json").write_text(json.dumps(evidence.summarize(stages())))
-    folder = run / "acceptance-v2"
+    (run / "test-evidence.json").write_text(json.dumps(evidence.summarize(stages())))
+    folder = run / "acceptance-replay"
     folder.mkdir()
     totals = {}
     for stage, count in zip(evidence.CRS, (9, 8, 9, 7, 12)):

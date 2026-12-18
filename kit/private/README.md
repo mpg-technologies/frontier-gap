@@ -10,7 +10,7 @@ task/changes/CR1-5.md         the change requests given to the maintainer
 reference/                    reference implementation, switched to each CR stage by FG_CRS
 mutants/                      broken copies of the reference; every one must fail a hidden test
 scoring/reference-quality.json  the reference's static-quality numbers
-effectiveness/                scored fault probes and worker for the v2 test evidence
+effectiveness/                scored fault probes and worker for test evidence
 docs/                         full designs and implementation plans
 ```
 

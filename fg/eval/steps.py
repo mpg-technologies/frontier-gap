@@ -26,7 +26,7 @@ from fg.harness.adapters import ADAPTERS
 from fg.harness.containers import score_network
 from fg.harness.types import RoundBudget, Session
 from fg.score import score as score_run
-from fg.score_v2 import score as score_v2
+from fg.scoring import score as score_measurements
 
 if TYPE_CHECKING:
     from fg.eval.pipeline import RunContext
@@ -628,25 +628,25 @@ def score(ctx: RunContext) -> None:
     record_served(ctx)
     card = score_run(ctx.run_dir)
     (ctx.run_dir / "card.json").write_text(json.dumps(card, indent=2))
-    _write_v2(ctx, card["entry_bar"])
+    _write_scorecard(ctx, card["entry_bar"])
     ctx.state["done"] = True
 
 
-def _write_v2(ctx: RunContext, entry_bar: bool) -> None:
-    """card-v2.json beside the v1 card. A failed probe leaves it incomplete: the paid run is kept either way."""
+def _write_scorecard(ctx: RunContext, entry_bar: bool) -> None:
+    """Write the scorecard beside the legacy card and record any probe failure."""
     failure = None
     if entry_bar:
         try:
             ctx.evidence_fn(ctx.run_dir)
         except Exception as exc:  # the submission's tests run here: anything can go wrong
             failure = f"test evidence failed: {exc}"
-    card = score_v2(ctx.run_dir)
+    card = score_measurements(ctx.run_dir)
     if failure:
         card.update(status="incomplete", total=None, reason=failure)
-        print(f"{ctx.run_dir}: v2 score incomplete. {failure[-600:]}\nAfter fixing it: python -m fg evidence "
-              f"{ctx.run_dir}, then python -m fg score {ctx.run_dir} --out {ctx.run_dir / 'card-v2.json'}",
+        print(f"{ctx.run_dir}: score incomplete. {failure[-600:]}\nAfter fixing it: python -m fg evidence "
+              f"{ctx.run_dir}, then python -m fg score {ctx.run_dir} --out {ctx.run_dir / 'scorecard.json'}",
               file=sys.stderr)
-    (ctx.run_dir / "card-v2.json").write_text(json.dumps(card, indent=2))
+    (ctx.run_dir / "scorecard.json").write_text(json.dumps(card, indent=2))
 
 
 STEP_FUNCS: dict[str, Callable] = {

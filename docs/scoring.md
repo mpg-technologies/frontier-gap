@@ -1,25 +1,25 @@
-# Frontier Gap scoring v2
+# Frontier Gap scoring
 
-The [comparison](../reports/v1-vs-v2.md) uses the same saved submissions under both formulas.
-`fg run` and `fg score` use v2 by default. The pipeline's score step collects the test evidence and writes
-`card-v2.json` beside the v1 `card.json`, which v2 builds on. `fg report` still reads v1 cards. If evidence
+The [comparison](../reports/scoring-historical.md) uses the same saved submissions under both formulas.
+The pipeline collects test evidence and writes `scorecard.json`. It also saves the original score in
+`card.json` for historical comparison and the legacy `fg report` command. If evidence
 collection fails (for example a submission pins a package the offline evidence image has not cached), the run
-is kept and `card-v2.json` says `incomplete` with the reason. Use `--version v1` for the old score.
+is kept and `scorecard.json` says `incomplete` with the reason. Use `--profile legacy` for the old score.
 
 ```sh
-uv run python -m fg score runs/claude-opus/1 --version v2-historical
-uv run python -m fg compare runs --historical --out reports/v1-vs-v2.md --json runs/v2-historical.json
+uv run python -m fg score runs/claude-opus/1 --profile historical
+uv run python -m fg compare runs --historical --out reports/scoring-historical.md --json runs/scoring-historical.json
 ```
 
-For full measurements use `--version v2` on a single run or omit `--historical` on compare.
-The comparison checks saved v1 totals against fresh calculations. It reads each
+Use `fg score` on a single run or `fg compare` on a run directory to score measured results.
+The comparison checks saved original totals against fresh calculations. It reads each
 `<root>/<combo>/<run>/card.json` and sibling measurements. Use a root with one experiment design.
-Runs without a v1 card are outside the comparison. Incomplete measurements produce a nonzero exit.
+Runs without a legacy card are outside the comparison. Incomplete measurements produce a nonzero exit.
 No agent code or model calls are needed for scoring.
 
 ## Points
 
-The [v2 weights](../kit/scoring/weights-v2.yaml) specify points and expected test counts.
+The [scoring weights](../kit/scoring/points.yaml) specify points and expected test counts.
 The 90% initial base gate remains. The report shows paired means and a separate delivery
 mean that assigns zero to below-gate builds and excludes incomplete measurements.
 Check failed attempts for infrastructure issues before interpreting delivery.
@@ -29,7 +29,7 @@ Check failed attempts for infrastructure issues before interpreting delivery.
 | Correctness | 20 | Mean of initial and final base pass rates |
 | Requirements | 5 | Half for unique topics matched in design, half for acceptance averaged across topics and both endpoints |
 | Maintenance | 30 | Breakdown below |
-| Static quality | 15 | Mean of initial and final v1 metric scores |
+| Static quality | 15 | Mean of initial and final metric scores |
 | Design | 10 | Mean of initial and final design reviews |
 | Code | 10 | Mean of initial and final code reviews |
 | Test strength | 10 | 4 for raw initial mutation percentage, 4 for common fault detection, 2 for regression test effectiveness |
@@ -37,7 +37,7 @@ Check failed attempts for infrastructure issues before interpreting delivery.
 The raw mutation percentage has no 80% ceiling. Missing or failing submitted tests receive zero
 for mutation. Unavailable measurements leave a run incomplete. Historical data inherits the
 original mutation runner's treatment of timeouts and hidden test execution. Inventory checks
-cannot retrospectively prove every test ran. Static and footprint anchors come from v1.
+cannot retrospectively prove every test ran. Static and footprint anchors use the original benchmarks.
 
 ## Maintenance
 
@@ -47,15 +47,13 @@ cannot retrospectively prove every test ran. Static and footprint anchors come f
 | Regression avoidance | 7 | Fraction of stages with no previously passing base, ambiguity or earlier change test failing |
 | Quality preservation | 6 | 100 minus the mean positive drop across static, design and code scores |
 | Maintenance tests | 5 | Mean independently measured test effectiveness over five stages |
-| Footprint | 3 | Mean v1 line and file score per stage multiplied by that change's pass fraction |
+| Footprint | 3 | Mean line and file score per stage multiplied by that change's pass fraction |
 
 An unresolved regression counts at every stage until fixed. An initial failure becomes eligible for
 regression tracking once it passes. A never-completed feature loses change correctness and footprint
 credit at introduction. Quality preservation uses endpoint drops without adjusting for feature growth.
 The current data provides no calibrated per-stage difficulty adjustment. Changes in these scores
 describe performance under this formula and cannot establish general model equivalence.
-
-## Evidence and historical estimates
 
 ## Collecting the missing 11 points
 
@@ -67,16 +65,16 @@ cached wheels. Change the image tag or rebuild it when changing dependencies.
 SCORER=$(uv run python -c 'from fg.eval.scorer import scorer_image; print(scorer_image())')
 podman build --build-arg SCORER="$SCORER" -t localhost/fg-evidence:1 kit/containers/evidence
 uv run python -m fg evidence runs --jobs 4
-uv run python -m fg compare runs --out reports/v2-measured.md --json runs/v2-measured.json
+uv run python -m fg compare runs --out reports/scoring-measured.md --json runs/scoring-measured.json
 uv run python -m fg evidence runs --acceptance --jobs 4
-uv run python -m fg compare runs --expanded --out reports/v2-expanded.md --json runs/v2-expanded.json
+uv run python -m fg compare runs --expanded --out reports/scoring-expanded.md --json runs/scoring-expanded.json
 ```
 
 Both evidence commands also accept a single tagged run directory. The first runs the submission's
 pytest suite under a private FastAPI probe. The second reruns the cumulative hidden suite at the
 five maintenance tags. The initial build's base and ambiguity checks remain unchanged. Original
-footprints, v1 cards and reviewer results remain in place. Use `score --version v2-expanded`
-to select replayed acceptance for one run. Ordinary v2 uses the acceptance results in the
+footprints, legacy cards and reviewer results remain in place. Use `score --profile expanded`
+to select replayed acceptance for one run. The measured profile uses the acceptance results in the
 footprints. New footprints can use the 45-case inventory. Existing ones retain their original 26.
 
 Each probe uses a fresh temporary app copy and Python process inside an offline Podman
@@ -86,7 +84,7 @@ altered API response behavior at a time. A detection requires a new test-call fa
 a test that encountered the altered behavior. Failures already present in the control earn
 no credit. Test setup failures alone do not count as detections. Unexpected collection,
 execution and timeout errors fail the measurement. Inspect per-stage results in
-`evidence-v2/` and the combined `test-evidence-v2.json` under each run. Keep these private.
+`stage-evidence/` and the combined `test-evidence.json` under each run.
 Use the same probe version and scorer image for comparisons.
 
 | Measurement | Points | Denominator |

@@ -1,13 +1,14 @@
-"""Versioned scoring of frozen measurements. Never run submitted code."""
+"""Calculate a scorecard from saved measurements."""
 import json
 from pathlib import Path
 from statistics import mean
 
 import yaml
 
+from fg.run_artifacts import ACCEPTANCE_REPLAY, TEST_EVIDENCE, saved_artifact
 from fg.score import CRS, WEIGHTS, points, score as score_v1
 
-CONFIG = WEIGHTS.with_name("weights-v2.yaml")
+CONFIG = WEIGHTS.with_name("points.yaml")
 QUALITY = ("static_quality", "design_rubric", "code_rubric")
 
 
@@ -17,10 +18,10 @@ def weighted(values, weights):
     return sum(values[k] * w for k, w in weights.items()) / sum(weights.values())
 
 
-def _read(root, name):
-    path = root / name
+def _read(root, name, *parts):
+    path = saved_artifact(root, name, *parts)
     if not path.is_file():
-        raise ValueError(f"missing {name}")
+        raise ValueError(f"missing {Path(name, *parts)}")
     return json.loads(path.read_text())
 
 
@@ -62,7 +63,7 @@ def _stages(root, initial, cfg, expected, anchors, evidence):
         f = _read(root, f"footprint-{cr}.json")
         h = f["hidden"]
         if cfg["replay"]:
-            h = _read(root, f"acceptance-v2/{cr}.json")
+            h = _read(root, ACCEPTANCE_REPLAY, f"{cr}.json")
             if suite is not None and h["identity"]["suite"] != suite:
                 raise ValueError("mixed acceptance inventories")
             suite = h["identity"]["suite"]
@@ -96,7 +97,7 @@ def _stages(root, initial, cfg, expected, anchors, evidence):
 
 def _measure(root, v1, cfg, expected, initial, historical, card):
     anchors = yaml.safe_load(WEIGHTS.read_text())["maintainer"]
-    evidence = None if historical else _read(root, "test-evidence-v2.json")
+    evidence = None if historical else _read(root, TEST_EVIDENCE)
     if evidence and "stages" in evidence:
         from fg.evidence import check_tags, summarize
         check_tags(root, evidence["stages"])
@@ -160,10 +161,9 @@ def score(root, *, historical=False, replay=False):
     cfg["replay"] = replay
     v1 = score_v1(root)
     meta = v1["recorded"]
-    card = {"version": "v2-historical" if historical else "v2", "combo": meta["combo"],
+    profile = "historical" if historical else "expanded" if replay else "measured"
+    card = {"profile": profile, "combo": meta["combo"],
             "run": meta["run"], "v1": v1["total"], "total": None, "status": "incomplete"}
-    if replay:
-        card["version"] = "v2-expanded"
     expected = {"base": cfg["base"], **{f"ambiguity:{k}": n for k, n in cfg["topics"].items()}}
     try:
         initial = _read(root, "tests.json")

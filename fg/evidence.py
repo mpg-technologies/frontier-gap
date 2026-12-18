@@ -1,4 +1,4 @@
-"""Collect v2 test evidence from frozen tags, without mounting runs or credentials."""
+"""Collect test evidence from frozen tags, without mounting runs or credentials."""
 import hashlib
 import json
 import subprocess
@@ -10,6 +10,7 @@ from fg import PRIVATE
 from fg.eval.scorer import _podman
 from fg.eval.steps import _export
 from fg.harness.images import EVIDENCE_IMAGE
+from fg.run_artifacts import ACCEPTANCE_REPLAY, STAGE_EVIDENCE, TEST_EVIDENCE, saved_artifact
 from fg.score import CRS
 
 PROBE = PRIVATE / "effectiveness"
@@ -55,7 +56,8 @@ def check_tags(root, stages):
 def measure(root, stage, image, digest, connection=None):
     ws = root / "workspace"
     ref = subprocess.check_output(["git", "rev-parse", f"refs/tags/{stage}^{{commit}}"], cwd=ws, text=True).strip()
-    cache = root / "evidence-v2" / f"{stage}.json"
+    name = f"{stage}.json"
+    cache = saved_artifact(root, STAGE_EVIDENCE, name)
     identity = {"commit": ref, "image": image, "probe": digest}
     if cache.exists():
         row = json.loads(cache.read_text())
@@ -70,6 +72,7 @@ def measure(root, stage, image, digest, connection=None):
         if proc.returncode:
             raise RuntimeError(f"{root}/{stage}: {proc.stderr[-1200:]}")
         row = dict(json.loads(proc.stdout), identity=identity)
+    cache = root / STAGE_EVIDENCE / name
     cache.parent.mkdir(exist_ok=True)
     cache.with_suffix(".tmp").write_text(json.dumps(row, indent=2))
     cache.with_suffix(".tmp").replace(cache)
@@ -80,7 +83,7 @@ def collect(root, connection=None):
     image = subprocess.check_output([*_podman(connection), "image", "inspect", "--format", "{{.Id}}", IMAGE], text=True).strip()
     digest = hashlib.sha256(b"".join(p.read_bytes() for p in sorted(PROBE.glob("*.py")))).hexdigest()
     data = summarize({s: measure(root, s, image, digest, connection) for s in STAGES})
-    path = root / "test-evidence-v2.json"
+    path = root / TEST_EVIDENCE
     path.with_suffix(".tmp").write_text(json.dumps(data, indent=2))
     path.with_suffix(".tmp").replace(path)
     return data
@@ -111,9 +114,10 @@ def replay(root, connection=None):
     digest = hashlib.sha256(b"".join(p.read_bytes() for p in sorted((PRIVATE / "hidden_tests").glob("*.py")))).hexdigest()
     for i, cr in enumerate(CRS, 1):
         ref = subprocess.check_output(["git", "rev-parse", f"refs/tags/{cr}^{{commit}}"], cwd=ws, text=True).strip()
-        path = root / "acceptance-v2" / f"{cr}.json"
+        name = f"{cr}.json"
+        existing = saved_artifact(root, ACCEPTANCE_REPLAY, name)
         identity = {"commit": ref, "suite": digest}
-        if path.exists() and json.loads(path.read_text()).get("identity") == identity:
+        if existing.exists() and json.loads(existing.read_text()).get("identity") == identity:
             continue
         with tempfile.TemporaryDirectory(dir=root) as tmp:
             _export(ws, ref, Path(tmp))
@@ -125,6 +129,7 @@ def replay(root, connection=None):
             if proc.returncode:
                 raise RuntimeError(f"{root}/{cr}: {proc.stderr[-900:]} {proc.stdout[:350]}")
             record = dict(json.loads(proc.stdout), identity=identity)
+        path = root / ACCEPTANCE_REPLAY / name
         path.parent.mkdir(exist_ok=True)
         path.with_suffix(".tmp").write_text(json.dumps(record, indent=2))
         path.with_suffix(".tmp").replace(path)

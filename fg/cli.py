@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import fg
+from fg.run_artifacts import SCORECARD, saved_artifact
 
 
 def _write(data, out: str | None) -> None:
@@ -69,12 +70,17 @@ def _evidence_fn():
     return functools.partial(collect, connection=_podman_connection())
 
 
-def _v2_summary(run_dir: Path) -> str:
-    path = run_dir / "card-v2.json"
+def _score_summary(run_dir: Path) -> str:
+    path = saved_artifact(run_dir, SCORECARD)
     if not path.is_file():
         return ""
     card = json.loads(path.read_text())
-    return f" v2={card['total'] if card['total'] is not None else card['status']}"
+    return f" score={card['total'] if card['total'] is not None else card['status']}"
+
+
+def _legacy_score_profile(version: str) -> str:
+    return {"v1": "legacy", "v2": "measured", "v2-expanded": "expanded",
+            "v2-historical": "historical"}.get(version, version)
 
 
 def _preflight() -> str | None:
@@ -170,7 +176,7 @@ def _cmd_run(a) -> int:
             print(f"run {a.combo}/{n}")
             state = pipeline.run_pipeline(ctx, from_step=a.from_step if n in {int(d.name) for d in resume} else None)
             print(f"run {a.combo}/{n}: done={state.get('done')} not_scored={state.get('not_scored')}"
-                  f"{_v2_summary(ctx.run_dir)}")
+                  f"{_score_summary(ctx.run_dir)}")
     except PodmanUnavailable as e:
         print(f"Podman unavailable ({e}). The run is saved and resumable: fix Podman (`fg doctor`), then re-run "
               "the same command.", file=sys.stderr)
@@ -248,12 +254,16 @@ def main(argv: list[str] | None = None) -> int:
     sc = sub.add_parser("score", help="scorecard for one run directory")
     sc.add_argument("run_dir")
     sc.add_argument("--out")
-    sc.add_argument("--version", choices=["v1", "v2", "v2-expanded", "v2-historical"], default="v2")
-    cmp = sub.add_parser("compare", help="rescore saved runs alongside v1")
+    profiles = ("measured", "expanded", "historical", "legacy")
+    requested = sc.add_mutually_exclusive_group()
+    requested.add_argument("--profile", choices=profiles, default="measured", help="scoring profile (default: measured)")
+    requested.add_argument("--version", dest="profile", type=_legacy_score_profile, choices=profiles,
+                           help=argparse.SUPPRESS)
+    cmp = sub.add_parser("compare", help="rescore saved runs alongside their original scores")
     cmp.add_argument("root", type=Path, help="runs directory")
     profile = cmp.add_mutually_exclusive_group()
     profile.add_argument("--expanded", action="store_true", help="use replayed maintenance checks")
-    profile.add_argument("--historical", action="store_true", help="estimate missing test evidence with v1 proxies")
+    profile.add_argument("--historical", action="store_true", help="estimate missing test evidence from saved measurements")
     cmp.add_argument("--json", help="write detailed comparison cards")
     cmp.add_argument("--out", help="write Markdown report")
     rp = sub.add_parser("report", help="Frontier Gap report from scorecard JSON files")
@@ -312,14 +322,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if a.cmd == "compare":
         from fg.compare import comparison
-        from fg.score_v2 import score
+        from fg.scoring import score
         if any(p and Path(p).resolve().name == "card.json" for p in (a.out, a.json)):
             return _err("choose a separate output path to preserve card.json")
         cards = []
         for path in sorted(a.root.glob("*/*/card.json")):
             card = score(path.parent, historical=a.historical, replay=a.expanded)
             if json.loads(path.read_text())["total"] != card["v1"]:
-                return _err(f"{path}: stored v1 total differs from current measurements")
+                return _err(f"{path}: original total differs from current measurements")
             cards.append(card)
         if not cards:
             return _err("no saved v1 cards found")
@@ -330,11 +340,11 @@ def main(argv: list[str] | None = None) -> int:
             Path(a.out).write_text(md)
         print(md)
         return int(any(c["status"] == "incomplete" for c in cards))
-    if a.cmd == "score" and a.version != "v1":
-        from fg.score_v2 import score
+    if a.cmd == "score" and a.profile != "legacy":
+        from fg.scoring import score
         if a.out and Path(a.out).resolve() == (Path(a.run_dir) / "card.json").resolve():
             return _err("choose a separate output path to preserve card.json")
-        card = score(Path(a.run_dir), historical=a.version == "v2-historical", replay=a.version == "v2-expanded")
+        card = score(Path(a.run_dir), historical=a.profile == "historical", replay=a.profile == "expanded")
         _write(card, a.out)
         return int(card["status"] == "incomplete")
     if a.cmd == "score":

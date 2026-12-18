@@ -4,7 +4,7 @@ import pytest
 
 from fg.cli import main
 from fg.compare import comparison
-from fg.score_v2 import CRS, score
+from fg.scoring import CRS, score
 from test_score import make_run
 
 
@@ -27,14 +27,14 @@ def run(tmp_path):
 
 
 def test_profiles_and_defaults(run, capsys):
-    assert main(["score", str(run)]) == 1  # v2 is the default, and this run has no test evidence yet
-    assert json.loads(capsys.readouterr().out)["version"] == "v2"
+    assert main(["score", str(run)]) == 1  # The default score needs test evidence.
+    assert json.loads(capsys.readouterr().out)["profile"] == "measured"
     assert main(["score", str(run), "--version", "v1"]) == 0
     original = json.loads(capsys.readouterr().out)
     assert original["total"] == 100
     assert score(run)["status"] == "incomplete"
     assert score(run, historical=True)["total"] == 98
-    (run / "test-evidence-v2.json").write_text(json.dumps({
+    (run / "test-evidence.json").write_text(json.dumps({
         "maintenance_tests": dict.fromkeys(CRS, 60), "common_faults": 50, "regression_tests": 0}))
     assert score(run)["total"] == 93.2
     assert score(run, historical=True)["total"] == 98
@@ -85,7 +85,7 @@ def test_final_quality_and_test_proxy(run):
 def test_historical_range_brackets_full_scores(run):
     estimate = score(run, historical=True)
     for index, value in enumerate((0, 100)):
-        (run / "test-evidence-v2.json").write_text(json.dumps({
+        (run / "test-evidence.json").write_text(json.dumps({
             "maintenance_tests": dict.fromkeys(CRS, value), "common_faults": value, "regression_tests": value}))
         assert score(run)["total"] == estimate["full_range"][index]
     with pytest.raises(ValueError):
@@ -101,6 +101,6 @@ def test_declining_code_review_and_incomplete_evidence(run):
     c = score(run, historical=True)
     assert c["areas"]["code_rubric"] == 50
     assert c["total"] == 91  # 5 points from endpoint mean, 2 from quality loss
-    (run / "test-evidence-v2.json").write_text(json.dumps({
+    (run / "test-evidence.json").write_text(json.dumps({
         "maintenance_tests": dict.fromkeys(CRS, 100), "common_faults": 101, "regression_tests": 50}))
     assert score(run)["status"] == "incomplete"

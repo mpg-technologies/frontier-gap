@@ -11,7 +11,7 @@ from fg.eval import scorer
 IMAGES: dict[str, Path] = {name: fg.KIT / "containers" / name for name in ("agent", "keyproxy", "egress")}
 
 
-# Test-evidence probes for v2 scoring. A fixed tag, built on top of the scorer image.
+# Test-evidence probes for scoring. A fixed tag, built on top of the scorer image.
 EVIDENCE_IMAGE = "localhost/fg-evidence:1"
 EVIDENCE_DIR = fg.KIT / "containers" / "evidence"
 

@@ -79,9 +79,11 @@ Shuffle runs across combinations before review.
 ## 6. Score and report
 
 ```bash
-uv run python -m fg score $R --out $R/card.json
+uv run python -m fg score "$R" --profile legacy --out "$R/card.json"
 uv run python -m fg report runs/*/*/card.json --baseline claude-opus --out runs/report.md
 ```
+
+For the current scoring workflow, see [scoring methodology](scoring.md).
 
 A scorecard's `total` is null until the entry bar is passed and every area is complete; each incomplete area
 says why (for example `rubric.yaml missing`, `not attempted: CR4, CR5`).

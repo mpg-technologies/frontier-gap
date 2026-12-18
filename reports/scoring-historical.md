@@ -1,13 +1,13 @@
-# Frontier Gap · v1 vs v2-historical
+# Frontier Gap scoring comparison (historical)
 
 Historical estimates use raw mutation scores for test strength and test file changes as
 a proxy for maintenance testing. Actual fault detection by the updated tests is unknown.
-See [scoring methodology](../docs/scoring-v2.md).
+See [scoring methodology](../docs/scoring.md).
 
 Means use paired scores only. Delivery counts below-gate builds as zero and excludes incomplete
 measurements. Higher scores under a new formula do not indicate improved implementations.
 
-| Combination | Paired / attempts | Below gate | Incomplete | v1 | v2 | Change | v2 delivery |
+| Combination | Paired / attempts | Below gate | Incomplete | Original | Score | Change | Delivery |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | claude-opus | 3/3 | 0 | 0 | 83.97 | 92.13 | +8.17 | 92.13 |
 | pi-deepseek | 3/3 | 0 | 0 | 81.57 | 86.77 | +5.20 | 86.77 |
@@ -19,7 +19,7 @@ measurements. Higher scores under a new formula do not indicate improved impleme
 ## Sensitivity to missing evidence
 
 The 11 points requiring new test evidence are set to zero and then to full credit.
-These bounds show possible full v2 means, not statistical confidence intervals.
+These bounds show the range of possible mean scores under the scoring formula.
 
 | Combination | Minimum | Maximum |
 |---|---:|---:|
@@ -30,7 +30,7 @@ These bounds show possible full v2 means, not statistical confidence intervals.
 | pi-qwen4-35b | 69.50 | 80.50 |
 | pi-qwen4-35b-morph | 76.60 | 87.60 |
 
-## Mean v2 area scores
+## Mean area scores
 
 | Combination | Correctness | Requirements | Maintenance | Static | Design | Code | Tests |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -43,7 +43,7 @@ These bounds show possible full v2 means, not statistical confidence intervals.
 
 ## Individual attempts
 
-| Combination | Run | Status | v1 | v2 | Change |
+| Combination | Run | Status | Original | Score | Change |
 |---|---:|---|---:|---:|---:|
 | claude-opus | 1 | scored | 85.4 | 92.7 | +7.3 |
 | claude-opus | 2 | scored | 85.8 | 92.5 | +6.7 |

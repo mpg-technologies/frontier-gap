@@ -22,6 +22,7 @@ from fg.eval import steps
 from fg.eval.config import KitConfig, Role
 from fg.eval.redact import scrub_obj
 from fg.eval.scorer import run_fg
+from fg.evidence import collect
 from fg.harness import images
 from fg.harness.containers import Containers
 from fg.harness.session import Harness
@@ -54,6 +55,7 @@ class RunContext:
     cfg: KitConfig
     containers: Containers
     score_fn: Callable = run_fg
+    evidence_fn: Callable = collect  # test evidence for the v2 card
     now: Callable[[], float] = time.time
     state: dict = field(init=False)
     _harness: Harness | None = field(init=False, default=None)

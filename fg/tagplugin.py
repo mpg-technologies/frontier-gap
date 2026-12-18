@@ -10,7 +10,9 @@ def pytest_configure(config):
 
 
 def pytest_runtest_logreport(report):
-    entry = _results.setdefault(report.nodeid, {"outcome": "passed", "tags": []})
+    entry = _results.setdefault(report.nodeid, {"outcome": "collected", "tags": []})
+    if report.when == "call" and report.passed and entry["outcome"] == "collected":
+        entry["outcome"] = "passed"
     if report.failed:
         entry["outcome"] = "failed"
     elif report.skipped and report.when != "teardown":
@@ -22,7 +24,7 @@ def pytest_collection_modifyitems(items):
         tags = [m.args[0] for m in item.iter_markers("tag")]
         if not any(t.startswith(("ambiguity:", "cr:")) for t in tags):
             tags.append("base")
-        _results.setdefault(item.nodeid, {"outcome": "passed", "tags": []})["tags"] = tags
+        _results.setdefault(item.nodeid, {"outcome": "collected", "tags": []})["tags"] = tags
 
 
 def pytest_sessionfinish(session):

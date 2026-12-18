@@ -60,6 +60,9 @@ class KeyContainers:
 
 
 SERVED = {"deepseek/deepseek-v4.1-flash-1017": ["deepinfra/fp8", "fireworks"],
+          "deepseek/deepseek-v4.1-flash-1214": ["deepinfra/fp8"],
+          "thinkingmachines/inkling-2-small": ["deepinfra/fp4"],
+          "qwen/qwen4-35b-a3b": ["deepinfra/fp4", "morph/fp8"],
           "anthropic/claude-opus-5.5": ["anthropic", "amazon-bedrock"],
           "anthropic/claude-sonnet-5.5": ["anthropic", "google-vertex/global"],
           "openai/gpt-6.2-sol": ["openai", "azure"]}
@@ -88,7 +91,7 @@ def test_doctor_reports_each_check(tmp_path):
     names = [c.name for c in checks]
     assert names[:2] == [".env", "podman"]
     assert names[2:6] == ["image:agent", "image:keyproxy", "image:egress", "image:scorer"]
-    assert names[6] == "private kit"
+    assert names[6] == "image:evidence" and names[7] == "private kit"
     assert {"harness:claude-opus", "harness:pi-deepseek", "key"} <= set(names) and names[-1] == "key"
     assert all(c.ok for c in checks), [c for c in checks if not c.ok]
     # the proxies are started for the key check and always torn down again
@@ -120,7 +123,7 @@ def test_doctor_never_prints_key(tmp_path):
 def test_doctor_image_missing_offers_build_command(tmp_path):
     containers, checks = run_doctor(tmp_path, runner=Podman(fail=["exists"]))
     by = {c.name: c for c in checks}
-    for name in ("image:agent", "image:keyproxy", "image:egress", "image:scorer"):
+    for name in ("image:agent", "image:keyproxy", "image:egress", "image:scorer", "image:evidence"):
         assert not by[name].ok and by[name].fix.startswith("podman") and "build" in by[name].fix
     assert "localhost/fg-agent:" in by["image:agent"].detail
     assert by["key"].detail == "not tested" and not by["key"].ok
@@ -176,7 +179,7 @@ def deep_script(fail_for=None):
     def script(name, argv, msg):
         if fail_for and name.endswith(fail_for):
             raise ValueError("bad payload")
-        if "pi-deepseek" in name:
+        if "combo-pi-" in name:
             return [{"line": e} for e in pi_lines("Working.", 0.02, "sid-p")]
         if "claude-opus" in name:
             return [{"line": e} for e in claude_lines("Working.", 0.03, "sid-c")]
@@ -188,11 +191,11 @@ def test_doctor_deep_one_round_per_combo_and_role(tmp_path):
     fake = DeepContainers(deep_script())
     _, checks = run_doctor(tmp_path, containers=fake, deep=True)
     deep = {c.name: c for c in checks if c.name.startswith("deep:")}
-    assert set(deep) == {"deep:combo-claude-opus", "deep:combo-pi-deepseek", "deep:role-simuser",
-                         "deep:role-reviewer"}
+    assert set(deep) == {f"deep:combo-{k}" for k in load_config().combos} | {
+        "deep:role-simuser", "deep:role-reviewer"}
     assert all(c.ok and "cost $" in c.detail for c in deep.values()), deep
     roles = {sp.name: sp for sp in fake.started if "keycheck" not in sp.name}
-    assert len(roles) == 4
+    assert len(roles) == len(deep)
     judge = {n: sp.networks for n, sp in roles.items()}
     assert judge["fg-doctor-role-simuser"] == ["fg-doctor-judge"]
     assert judge["fg-doctor-combo-claude-opus"] == ["fg-doctor-build"]
@@ -217,7 +220,7 @@ def test_doctor_deep_error_is_a_failed_check_and_continues(tmp_path):
     _, checks = run_doctor(tmp_path, containers=fake, deep=True)
     deep = {c.name: c for c in checks if c.name.startswith("deep:")}
     assert not deep["deep:combo-claude-opus"].ok and "bad payload" in deep["deep:combo-claude-opus"].detail
-    assert all(deep[n].ok for n in deep if n != "deep:combo-claude-opus") and len(deep) == 4
+    assert all(deep[n].ok for n in deep if n != "deep:combo-claude-opus") and len(deep) == len(load_config().combos) + 2
     assert fake.running == {}
 
 
@@ -233,8 +236,7 @@ def test_doctor_deep_empty_answer_fails(tmp_path):
 def test_doctor_checks_each_provider_pin(tmp_path):
     _, checks = run_doctor(tmp_path)
     pins = {c.name: c for c in checks if c.name.startswith("provider:")}
-    assert set(pins) == {"provider:deepseek/deepseek-v4.1-flash-1017@deepinfra/fp8",
-                         "provider:anthropic/claude-opus-5.5@anthropic", "provider:openai/gpt-6.2-sol@openai"}
+    assert set(pins) == {f"provider:{r.model}@{r.provider}" for r in load_config().all_roles()}
     assert all(c.ok for c in pins.values())
 
 
@@ -338,7 +340,7 @@ def test_run_refuses_without_images(runs, monkeypatch, capsys):
     monkeypatch.setattr(scorer, "image_exists", lambda connection, runner=None: False)
     assert cli.main(["run", "--combo", "claude-opus", "--runs", "1"]) == 2
     err = capsys.readouterr().err
-    assert "agent" in err and "scorer" in err and "images build" in err
+    assert "agent" in err and "scorer" in err and "evidence" in err and "images build" in err
     assert calls == []  # neither the unfinished run nor a new one was started
     d = root / "claude-opus" / "1"
     assert cli.main(["run-step", str(d), "build"]) == 2

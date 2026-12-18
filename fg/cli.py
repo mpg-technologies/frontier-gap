@@ -26,7 +26,7 @@ def _containers():
 
 
 # Commands that need the private kit (hidden tests, answers, change requests, reference).
-PRIVATE_CMDS = frozenset({"test", "footprint", "validate", "run", "run-step"})
+PRIVATE_CMDS = frozenset({"evidence", "test", "footprint", "validate", "run", "run-step"})
 
 
 def _err(msg: str) -> int:
@@ -61,6 +61,20 @@ def _score_fn():
     import functools
     from fg.eval.scorer import run_fg
     return functools.partial(run_fg, connection=_podman_connection())
+
+
+def _evidence_fn():
+    import functools
+    from fg.evidence import collect
+    return functools.partial(collect, connection=_podman_connection())
+
+
+def _v2_summary(run_dir: Path) -> str:
+    path = run_dir / "card-v2.json"
+    if not path.is_file():
+        return ""
+    card = json.loads(path.read_text())
+    return f" v2={card['total'] if card['total'] is not None else card['status']}"
 
 
 def _preflight() -> str | None:
@@ -148,13 +162,15 @@ def _cmd_run(a) -> int:
         print(_DESIGN_WARNING, file=sys.stderr)
     containers = _containers()
     numbers = [int(d.name) for d in resume] + pipeline.next_run_numbers(combo_dir, a.runs)
-    score_fn = _score_fn()
+    score_fn, evidence_fn = _score_fn(), _evidence_fn()
     try:
         for n in numbers:
-            ctx = pipeline.RunContext(combo_dir / str(n), a.combo, n, cfg, containers, score_fn=score_fn)
+            ctx = pipeline.RunContext(combo_dir / str(n), a.combo, n, cfg, containers, score_fn=score_fn,
+                                      evidence_fn=evidence_fn)
             print(f"run {a.combo}/{n}")
             state = pipeline.run_pipeline(ctx, from_step=a.from_step if n in {int(d.name) for d in resume} else None)
-            print(f"run {a.combo}/{n}: done={state.get('done')} not_scored={state.get('not_scored')}")
+            print(f"run {a.combo}/{n}: done={state.get('done')} not_scored={state.get('not_scored')}"
+                  f"{_v2_summary(ctx.run_dir)}")
     except PodmanUnavailable as e:
         print(f"Podman unavailable ({e}). The run is saved and resumable: fix Podman (`fg doctor`), then re-run "
               "the same command.", file=sys.stderr)
@@ -195,7 +211,8 @@ def _cmd_run_step(a) -> int:
     if a.step == "design":
         print(_DESIGN_WARNING, file=sys.stderr)
     try:
-        ctx = pipeline.RunContext(run_dir, combo, int(run_dir.name), cfg, _containers(), score_fn=_score_fn())
+        ctx = pipeline.RunContext(run_dir, combo, int(run_dir.name), cfg, _containers(), score_fn=_score_fn(),
+                                  evidence_fn=_evidence_fn())
         pipeline.run_step(ctx, a.step)
     except PodmanUnavailable as e:
         print(f"Podman unavailable ({e}). State is saved; fix Podman, then re-run the step.", file=sys.stderr)
@@ -231,6 +248,14 @@ def main(argv: list[str] | None = None) -> int:
     sc = sub.add_parser("score", help="scorecard for one run directory")
     sc.add_argument("run_dir")
     sc.add_argument("--out")
+    sc.add_argument("--version", choices=["v1", "v2", "v2-expanded", "v2-historical"], default="v2")
+    cmp = sub.add_parser("compare", help="rescore saved runs alongside v1")
+    cmp.add_argument("root", type=Path, help="runs directory")
+    profile = cmp.add_mutually_exclusive_group()
+    profile.add_argument("--expanded", action="store_true", help="use replayed maintenance checks")
+    profile.add_argument("--historical", action="store_true", help="estimate missing test evidence with v1 proxies")
+    cmp.add_argument("--json", help="write detailed comparison cards")
+    cmp.add_argument("--out", help="write Markdown report")
     rp = sub.add_parser("report", help="Frontier Gap report from scorecard JSON files")
     rp.add_argument("scorecards", nargs="+")
     rp.add_argument("--baseline", required=True)
@@ -243,8 +268,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="list and, on confirmation (y), remove stale fg- containers and networks")
     im = sub.add_parser("images", help="container images")
     im_sub = im.add_subparsers(dest="images_cmd", required=True)
-    ib = im_sub.add_parser("build", help="build the images that are missing (agent, keyproxy, egress, scorer)")
-    ib.add_argument("--only", choices=["agent", "keyproxy", "egress", "scorer"],
+    ib = im_sub.add_parser("build", help="build the images that are missing (agent, keyproxy, egress, scorer, evidence)")
+    ib.add_argument("--only", choices=["agent", "keyproxy", "egress", "scorer", "evidence"],
                     help="build just this image, even if it exists")
     rn = sub.add_parser("run", help="run a combination end to end (design, build, change requests, reviews)")
     rn.add_argument("--combo", required=True)
@@ -255,11 +280,18 @@ def main(argv: list[str] | None = None) -> int:
     rs.add_argument("run_dir")
     rs.add_argument("step")
     rs.add_argument("--force", action="store_true", help="allow re-running a step that is already done")
+    ev = sub.add_parser("evidence", help="measure test effectiveness in offline Podman containers")
+    ev.add_argument("root", type=Path, help="one tagged run or the runs directory")
+    ev.add_argument("--acceptance", action="store_true", help="replay current hidden tests on CR tags")
+    ev.add_argument("--jobs", type=int, default=2)
     a = p.parse_args(argv)
 
     if a.cmd in PRIVATE_CMDS and not (a.cmd == "test" and a.tests) and not fg.has_private():
         return _err(fg.PRIVATE_MISSING)
 
+    if a.cmd == "evidence":
+        from fg.evidence import batch
+        return batch(a.root.resolve(), a.jobs, a.acceptance, _podman_connection())
     if a.cmd == "test":
         from fg.runner import HIDDEN_TESTS, run_hidden_tests
         crs = [c for c in a.crs.split(",") if c]
@@ -278,6 +310,33 @@ def main(argv: list[str] | None = None) -> int:
         from fg.footprint import footprint
         _write(footprint(Path(a.repo), a.rev_from, a.rev_to, [c for c in a.crs.split(",") if c]), a.out)
         return 0
+    if a.cmd == "compare":
+        from fg.compare import comparison
+        from fg.score_v2 import score
+        if any(p and Path(p).resolve().name == "card.json" for p in (a.out, a.json)):
+            return _err("choose a separate output path to preserve card.json")
+        cards = []
+        for path in sorted(a.root.glob("*/*/card.json")):
+            card = score(path.parent, historical=a.historical, replay=a.expanded)
+            if json.loads(path.read_text())["total"] != card["v1"]:
+                return _err(f"{path}: stored v1 total differs from current measurements")
+            cards.append(card)
+        if not cards:
+            return _err("no saved v1 cards found")
+        md = comparison(cards)
+        if a.json:
+            Path(a.json).write_text(json.dumps(cards, indent=2) + "\n")
+        if a.out:
+            Path(a.out).write_text(md)
+        print(md)
+        return int(any(c["status"] == "incomplete" for c in cards))
+    if a.cmd == "score" and a.version != "v1":
+        from fg.score_v2 import score
+        if a.out and Path(a.out).resolve() == (Path(a.run_dir) / "card.json").resolve():
+            return _err("choose a separate output path to preserve card.json")
+        card = score(Path(a.run_dir), historical=a.version == "v2-historical", replay=a.version == "v2-expanded")
+        _write(card, a.out)
+        return int(card["status"] == "incomplete")
     if a.cmd == "score":
         from fg.score import score
         _write(score(Path(a.run_dir)), a.out)

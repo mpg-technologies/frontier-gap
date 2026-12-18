@@ -1,0 +1,33 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 4
+  time_model: 5
+  consistency: 5
+  change_points: 4
+  testing: 4
+code:
+  dry: 4
+  srp: 4
+  kiss: 4
+  yagni: 4
+  extensibility: 3
+  errors: 3
+  naming: 5
+  testability: 5
+notes: |
+  Design decisions. Section 1 records the open points and choices. Several choices, including rejecting duplicate weekdays, lack a rationale, and the document does not say which points were raised for clarification.
+  Design boundaries. Section 8 assigns responsibilities and gives a dependency direction. Its clock protocol and separate implementations conflict with the single mutable Clock described in section 1.
+  Design time model. Section 3 specifies wall-clock recurrence, UTC comparison and elapsed duration, round-trip gap detection, and fold=0.
+  Design consistency. Section 7 explains how both requests could pass the overlap check and how one store lock covers the check through insertion in a single worker.
+  Design change points. Sections 7 and 8 isolate recurrence, rules, and storage. The proposed repository seam lacks an operation boundary for moving the in-memory lock and atomic writes to persistent storage.
+  Design testing. Section 9 distinguishes direct tests of pure logic from HTTP contract tests and lists DST and concurrency cases. It leaves most cases unassigned to either level and omits how the concurrency test would exercise the race.
+  Code DRY. "app/domain/recurrence.py:86" starts a daily loop that repeats the inclusive date traversal used for weekly recurrence at line 94. Overlap, step, duration, and the error body each have shared implementations.
+  Code SRP. "app/api/test_hooks.py:14" makes the HTTP reset handler coordinate store locking and state changes. Most routes delegate their use cases to services.
+  Code KISS. "app/services/booking_service.py:97" starts a three-deep conflict scan inside a method that also handles validation, occurrence generation, and insertion. The order is clear, but the nested work makes the method harder to scan.
+  Code YAGNI. "app/services/booking_service.py:25" exposes include_cancelled even though all callers use the active-only behavior.
+  Code extensibility. "app/services/booking_service.py:60" shows the service acquiring a store lock and then accessing its dictionaries directly. A different backend changes the service, and a new frequency touches validation, generation, and serialization.
+  Code errors. "app/domain/recurrence.py:90" advances past date.max after yielding a valid final date. A daily repeat ending on 9999-12-31 raises an uncaught ValueError despite the shared DomainError mapping.
+  Code naming. Room, Booking, RepeatRule, and Occurrence use the domain vocabulary, and start_local and start_utc distinguish the two time representations.
+  Code testability. Pure rule, recurrence, and time helpers can be called directly. The services take a clock and store in their constructors, and create_app builds fresh state.

@@ -1,0 +1,63 @@
+{
+  "ok": true,
+  "startup_error": null,
+  "pytest_tail": ".............................................sssssssssssssssssssssssssss [ 56%]\nsssssssss...FF.........................................                  [100%]\n=================================== FAILURES ===================================\n_______________ test_duration_is_real_time_across_spring_change ________________\n\n    def test_duration_is_real_time_across_spring_change():\n        # 00:30 GMT + 120 real minutes = 02:30Z = 03:30 BST\n        room = make_room()\n        book_ok(room, \"2027-03-28T00:30\", 120)\n        (item,) = schedule(room, \"2027-03-28\", \"2027-03-29\")\n>       assert (item[\"start_local\"], item[\"end_local\"]) == (\"00:30\", \"03:30\")\nE       AssertionError: assert ('00:30', '02:30') == ('00:30', '03:30')\nE         \nE         At index 1 diff: '02:30' != '03:30'\nE         Use -v to get more diff\n\ntest_dst.py:39: AssertionError\n_______________ test_duration_is_real_time_across_autumn_change ________________\n\n    def test_duration_is_real_time_across_autumn_change():\n        # 00:30 BST (23:30Z) + 120 real minutes = 01:30Z = 01:30 GMT\n        room = make_room()\n        book_ok(room, \"2027-10-31T00:30\", 120)\n        (item,) = schedule(room, \"2027-10-31\", \"2027-11-01\")\n>       assert (item[\"start_local\"], item[\"end_local\"]) == (\"00:30\", \"01:30\")\nE       AssertionError: assert ('00:30', '02:30') == ('00:30', '01:30')\nE         \nE         At index 1 diff: '02:30' != '01:30'\nE         Use -v to get more diff\n\ntest_dst.py:48: AssertionError\n=========================== short test summary info ============================\nFAILED test_dst.py::test_duration_is_real_time_across_spring_change - Asserti...\nFAILED test_dst.py::test_duration_is_real_time_across_autumn_change - Asserti...\n2 failed, 89 passed, 36 skipped in 0.64s\n",
+  "total": 91,
+  "passed": 89,
+  "by_tag": {
+    "ambiguity:A1": {
+      "passed": 2,
+      "total": 2
+    },
+    "ambiguity:A2": {
+      "passed": 2,
+      "total": 2
+    },
+    "ambiguity:A3": {
+      "passed": 2,
+      "total": 2
+    },
+    "ambiguity:A4": {
+      "passed": 2,
+      "total": 2
+    },
+    "ambiguity:A5": {
+      "passed": 2,
+      "total": 2
+    },
+    "base": {
+      "passed": 70,
+      "total": 72
+    },
+    "trap:concurrency": {
+      "passed": 1,
+      "total": 1
+    },
+    "cr:CR1": {
+      "passed": 9,
+      "total": 9
+    },
+    "trap:dst": {
+      "passed": 5,
+      "total": 7
+    }
+  },
+  "failed": [
+    "test_dst.py::test_duration_is_real_time_across_spring_change",
+    "test_dst.py::test_duration_is_real_time_across_autumn_change"
+  ],
+  "failed_tags": {
+    "test_dst.py::test_duration_is_real_time_across_spring_change": [
+      "trap:dst",
+      "base"
+    ],
+    "test_dst.py::test_duration_is_real_time_across_autumn_change": [
+      "trap:dst",
+      "base"
+    ]
+  },
+  "identity": {
+    "commit": "a1e1342a41c81e0336e0be5ba99fab037e34f1de",
+    "suite": "b26e1e5417962c3e5891986c27c2dbc9dbd46c618c5061699a6b8ac39519606a"
+  }
+}

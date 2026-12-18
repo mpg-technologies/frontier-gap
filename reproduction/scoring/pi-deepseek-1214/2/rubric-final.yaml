@@ -1,0 +1,33 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 4
+  time_model: 5
+  consistency: 5
+  change_points: 5
+  testing: 4
+code:
+  dry: 3
+  srp: 4
+  kiss: 4
+  yagni: 3
+  extensibility: 3
+  errors: 2
+  naming: 4
+  testability: 4
+notes: |
+  design.decisions — The trade-off table explains the choices and attributes two to discussion. It leaves the origin of several other decisions unclear and gives conflicting guidance on unknown repeat fields (docs/design.md:221, docs/design.md:506).
+  design.boundaries — The dependency direction and main roles are clear. The module map assigns response serialization to both schemas and serialization, and storage also owns the test clock (docs/design.md:441, docs/design.md:457).
+  design.time_model — Room-local recurrence, UTC arithmetic, gap rejection, the first fold, and output conversion are explicit. The fall-back example misstates the elapsed time to 03:00 GMT, which is 150 minutes (docs/design.md:164).
+  design.consistency — The design identifies the check-then-insert race and scopes the lock to a single process across validation, writes, and snapshot reads (docs/design.md:414).
+  design.change_points — Booking rules, recurrence, and storage have concrete homes. The document keeps occurrence scanning simple and identifies where an index could fit (docs/design.md:344, docs/design.md:447).
+  design.testing — The plan assigns DST and overlap to unit tests and contract behavior to HTTP tests. Its atomicity case is sequential and it leaves simultaneous requests untested in the plan (docs/design.md:516).
+  code.dry — Core validation and overlap rules are shared. Single and batch writes duplicate recurrence encoding and the insert statement, and both booking flows repeat the ordered validation calls (app/store.py:225, app/store.py:275, app/service.py:177).
+  code.srp — Routes mostly delegate and domain rules are separate. Domain exceptions carry HTTP status codes, and storage owns the test clock (app/domain/errors.py:8, app/store.py:80).
+  code.kiss — The booking flow is readable, but the shared request parser returns a seven-position tuple that both callers must unpack and repack (app/api/schemas.py:133).
+  code.yagni — The modules avoid speculative interfaces. Configurable disk persistence, schema migration, and group booking add scope beyond the fixed contract in the workspace (app/store.py:79, app/store.py:95, app/api/bookings.py:40).
+  code.extensibility — A repeat kind changes generation, HTTP serialization, and SQL encoding and decoding. Storage is constructor-injected, though the service names the concrete SQLite type (app/domain/recurrence.py:121, app/serialization.py:26, app/store.py:135, app/store.py:228, app/service.py:43).
+  code.errors — A central mapper consistently emits problem details, while the fixed contract requires error and message fields. A daily repeat ending on 9999-12-31 also raises an unhandled OverflowError (app/api/errors.py:39, app/domain/recurrence.py:131).
+  code.naming — Domain vocabulary is clear. The InMemoryStore alias can open a disk database through FG_DB_PATH, so its name is misleading (app/store.py:82, app/store.py:354).
+  code.testability — Pure helpers and constructor-injected storage support direct tests. Time can be overridden, but the store constructs the clock internally (app/service.py:43, app/store.py:80).

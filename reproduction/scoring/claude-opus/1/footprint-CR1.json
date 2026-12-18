@@ -1,0 +1,64 @@
+{
+  "files": 7,
+  "lines_added": 61,
+  "lines_removed": 40,
+  "src_files": 1,
+  "src_lines": 6,
+  "changed": [
+    "app/domain/rules.py",
+    "docs/design.md",
+    "tests/api/test_bookings.py",
+    "tests/api/test_hooks_and_errors.py",
+    "tests/api/test_schedule.py",
+    "tests/unit/test_booking_rules.py",
+    "tests/unit/test_overlap.py"
+  ],
+  "hidden": {
+    "ok": true,
+    "startup_error": null,
+    "pytest_tail": "..........................................ssssssssssssssssssss.......... [ 66%]\n....................................                                     [100%]\n88 passed, 20 skipped in 0.60s\n",
+    "total": 88,
+    "passed": 88,
+    "by_tag": {
+      "ambiguity:A1": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A2": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A3": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A4": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A5": {
+        "passed": 2,
+        "total": 2
+      },
+      "base": {
+        "passed": 72,
+        "total": 72
+      },
+      "trap:concurrency": {
+        "passed": 1,
+        "total": 1
+      },
+      "cr:CR1": {
+        "passed": 6,
+        "total": 6
+      },
+      "trap:dst": {
+        "passed": 7,
+        "total": 7
+      }
+    },
+    "failed": [],
+    "failed_tags": {}
+  },
+  "base_failed": []
+}

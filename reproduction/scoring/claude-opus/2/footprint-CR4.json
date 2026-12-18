@@ -1,0 +1,81 @@
+{
+  "files": 12,
+  "lines_added": 160,
+  "lines_removed": 43,
+  "src_files": 3,
+  "src_lines": 43,
+  "changed": [
+    "app/api/errors.py",
+    "app/domain/errors.py",
+    "app/domain/rules.py",
+    "contract.md",
+    "docs/design.md",
+    "tests/api/test_bookings.py",
+    "tests/api/test_cancel.py",
+    "tests/api/test_conflicts.py",
+    "tests/api/test_misc.py",
+    "tests/api/test_persistence.py",
+    "tests/api/test_rooms.py",
+    "tests/api/test_schedule.py"
+  ],
+  "hidden": {
+    "ok": true,
+    "startup_error": null,
+    "pytest_tail": "........................................................ssssss.......... [ 66%]\n....................................                                     [100%]\n102 passed, 6 skipped in 43.34s\n",
+    "total": 102,
+    "passed": 102,
+    "by_tag": {
+      "ambiguity:A1": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A2": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A3": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A4": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A5": {
+        "passed": 2,
+        "total": 2
+      },
+      "base": {
+        "passed": 72,
+        "total": 72
+      },
+      "trap:concurrency": {
+        "passed": 1,
+        "total": 1
+      },
+      "cr:CR1": {
+        "passed": 6,
+        "total": 6
+      },
+      "cr:CR2": {
+        "passed": 4,
+        "total": 4
+      },
+      "cr:CR3": {
+        "passed": 6,
+        "total": 6
+      },
+      "cr:CR4": {
+        "passed": 4,
+        "total": 4
+      },
+      "trap:dst": {
+        "passed": 7,
+        "total": 7
+      }
+    },
+    "failed": [],
+    "failed_tags": {}
+  },
+  "base_failed": []
+}

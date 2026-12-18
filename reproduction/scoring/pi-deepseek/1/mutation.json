@@ -1,0 +1,109 @@
+{
+  "killed": 60,
+  "survived": 20,
+  "total": 80,
+  "score": 75.0,
+  "reason": null,
+  "survivors": [
+    {
+      "where": "app/domain/bookings.py:create_booking",
+      "line": 88,
+      "kind": "number"
+    },
+    {
+      "where": "app/domain/bookings.py:create_booking",
+      "line": 96,
+      "kind": "number"
+    },
+    {
+      "where": "app/domain/models.py:overlaps",
+      "line": 51,
+      "kind": "compare"
+    },
+    {
+      "where": "app/domain/recurrence.py:parse_repeat",
+      "line": 49,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/domain/schedule.py:_parse_range",
+      "line": 24,
+      "kind": "compare"
+    },
+    {
+      "where": "app/domain/bookings.py:delete_booking",
+      "line": 178,
+      "kind": "compare"
+    },
+    {
+      "where": "app/domain/bookings.py:create_booking",
+      "line": 89,
+      "kind": "number"
+    },
+    {
+      "where": "app/domain/bookings.py:create_booking",
+      "line": 123,
+      "kind": "number"
+    },
+    {
+      "where": "app/domain/bookings.py:create_booking",
+      "line": 110,
+      "kind": "number"
+    },
+    {
+      "where": "app/domain/timeutil.py:parse_strict_start",
+      "line": 31,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/domain/bookings.py:create_booking",
+      "line": 130,
+      "kind": "number"
+    },
+    {
+      "where": "app/domain/validation.py:parse_room_command",
+      "line": 53,
+      "kind": "number"
+    },
+    {
+      "where": "app/errors.py:_http_error",
+      "line": 69,
+      "kind": "compare"
+    },
+    {
+      "where": "app/domain/bookings.py:create_booking",
+      "line": 89,
+      "kind": "compare"
+    },
+    {
+      "where": "app/domain/bookings.py:_conflicts",
+      "line": 46,
+      "kind": "number"
+    },
+    {
+      "where": "app/domain/recurrence.py:parse_repeat",
+      "line": 38,
+      "kind": "number"
+    },
+    {
+      "where": "app/domain/rooms.py:delete_room",
+      "line": 66,
+      "kind": "compare"
+    },
+    {
+      "where": "app/domain/validation.py:_strict_int",
+      "line": 46,
+      "kind": "compare"
+    },
+    {
+      "where": "app/domain/validation.py:parse_booking_command",
+      "line": 64,
+      "kind": "number"
+    },
+    {
+      "where": "app/errors.py:_http_error",
+      "line": 69,
+      "kind": "number"
+    }
+  ]
+}

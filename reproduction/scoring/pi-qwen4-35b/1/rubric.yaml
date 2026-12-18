@@ -1,0 +1,34 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 4
+  time_model: 5
+  consistency: 3
+  change_points: 5
+  testing: 4
+code:
+  dry: 4
+  srp: 3
+  kiss: 4
+  yagni: 4
+  extensibility: 3
+  errors: 3
+  naming: 4
+  testability: 4
+notes: |
+  Design decisions — The log records rationales and identifies product-owner input. D11 misstates whether parsed JSON preserves the distinction between a missing key and null.
+  Design boundaries — The web, domain and storage roles are clear. Sections 5 and 8 share HTTP schemas and status-bearing errors with the domain.
+  Design time_model — Section 3 explains local recurrence, UTC overlap, gap rejection, first-fold selection and local response rendering.
+  Design consistency — Sections 4 and 8 mention validation before insert and a store lock. They leave the check-then-insert race and the lock scope unspecified.
+  Design change_points — Section 8 gives booking rules, recurrence and storage distinct places to change.
+  Design testing — Section 11 assigns DST and recurrence cases to unit tests and contract cases to API tests. It omits concurrent booking requests.
+  Code dry — app/domains/bookings.py:89 repeats start-to-instant conversion already used by the stored occurrence helper.
+  Code srp — app/domains/bookings.py:43 combines request validation, rule enforcement, persistence and response serialization. The overlap scan and insert run outside a single critical section.
+  Code kiss — app/domains/bookings.py:115 rebuilds the candidate date/start pairs inside the nested scan and recomputes candidate end times during comparisons. The room-local arithmetic can miscompute elapsed duration over DST.
+  Code yagni — app/config.py:10 puts the fixed recurrence kind strings in a separate configuration module.
+  Code extensibility — app/recurrence.py:99 assumes daily or weekly in expansion. A new kind also requires editing parsing, and replacing storage affects callers that mutate stored entities directly.
+  Code errors — app/recurrence.py:101 can overflow on a valid inclusive until date of 9999-12-31, bypassing the contract error handler.
+  Code naming — tests/test_api.py:396 names a DST-crossing test whose intervals both occur after the transition.
+  Code testability — app/api/rooms.py:40 fetches the clock directly from app state, bypassing the dependency override used by other routes. Time helpers and domain functions can be exercised without HTTP.
+  Verification — Scores are based on source review. pytest is unavailable in the workspace interpreter.

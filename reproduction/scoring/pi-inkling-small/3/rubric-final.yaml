@@ -1,0 +1,34 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 4
+  time_model: 5
+  consistency: 5
+  change_points: 5
+  testing: 4
+code:
+  dry: 3
+  srp: 3
+  kiss: 4
+  yagni: 4
+  extensibility: 4
+  errors: 3
+  naming: 4
+  testability: 4
+notes: |
+  Design decisions. The document explains gap shifting, cascade deletion, and group error precedence. It identifies requester involvement for some choices and leaves it implicit for others.
+  Design boundaries. Module responsibilities are clear, with routes directly acquiring the storage lock and relying on its scope.
+  Design time_model. Local dates drive recurrence, UTC instants drive overlap and elapsed duration, and the document specifies gap shifting, the first fold, and conversion points.
+  Design consistency. The document explains the overlap check-then-insert race, the request-wide lock in one process, and the SQLite transaction for group inserts.
+  Design change_points. Booking rules, recurrence expansion, and SQLite are isolated. The change log shows how each was extended using the existing modules.
+  Design testing. The document calls for localisation unit tests and HTTP rule checks, with concrete DST cases. It gives no concurrent-request test plan.
+  Code dry (app/service.py:97). Duration and overlap checks are shared. The timezone string check repeats the check in load_zone, and several handlers repeat the JSON-object check.
+  Code srp (app/service.py:111). Routes are mostly thin and SQL stays in storage. The service embeds HTTP status codes in business rules.
+  Code kiss (app/service.py:281). Group conflict aggregation adds an ordering field, sorts again, and rebuilds the records, even though the room loop and per-room results are already ordered.
+  Code yagni (app/storage.py:229). The explicit booking delete duplicates the active SQLite foreign-key cascade.
+  Code extensibility (app/storage.py:250). Frequency logic is concentrated in recurrence, but new rule fields also require SQLite schema and row-mapping edits.
+  Code errors (app/recurrence.py:81). Problem details share one formatter. The repeat parser catches every Exception and converts it to a client error.
+  Code naming (app/service.py:40). Domain names are generally clear. optional_x_user raises when the header is absent or blank.
+  Code testability (app/timeutil.py:29). Recurrence and localisation can be tested directly, and services accept a store. The clock override is shared process state.
+  Code correctness (app/service.py:214). A direct service check confirmed that same-zone datetime comparisons can admit overlapping bookings during the repeated DST hour.

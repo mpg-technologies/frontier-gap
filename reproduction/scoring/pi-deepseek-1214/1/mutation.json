@@ -1,0 +1,104 @@
+{
+  "killed": 61,
+  "survived": 19,
+  "total": 80,
+  "score": 76.2,
+  "reason": null,
+  "survivors": [
+    {
+      "where": "app/api/bookings.py:create_router",
+      "line": 24,
+      "kind": "number"
+    },
+    {
+      "where": "app/api/errors.py:handle_unexpected_error",
+      "line": 47,
+      "kind": "number"
+    },
+    {
+      "where": "app/api/schemas.py:require_int",
+      "line": 74,
+      "kind": "compare"
+    },
+    {
+      "where": "app/store.py:__init__",
+      "line": 26,
+      "kind": "number"
+    },
+    {
+      "where": "app/api/bookings.py:create_router",
+      "line": 64,
+      "kind": "number"
+    },
+    {
+      "where": "app/api/errors.py:handle_http_error",
+      "line": 31,
+      "kind": "compare"
+    },
+    {
+      "where": "app/api/rooms.py:create_router",
+      "line": 41,
+      "kind": "number"
+    },
+    {
+      "where": "app/api/schemas.py:parse_clock_instant",
+      "line": 100,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/domain/recurrence.py:candidate_dates",
+      "line": 30,
+      "kind": "compare"
+    },
+    {
+      "where": "app/store.py:add_room",
+      "line": 31,
+      "kind": "number"
+    },
+    {
+      "where": "app/api/bookings.py:create_booking",
+      "line": 43,
+      "kind": "number"
+    },
+    {
+      "where": "app/api/errors.py:handle_http_error",
+      "line": 33,
+      "kind": "compare"
+    },
+    {
+      "where": "app/api/rooms.py:create_room",
+      "line": 28,
+      "kind": "number"
+    },
+    {
+      "where": "app/domain/recurrence.py:candidate_dates",
+      "line": 33,
+      "kind": "compare"
+    },
+    {
+      "where": "app/store.py:add_booking",
+      "line": 68,
+      "kind": "number"
+    },
+    {
+      "where": "app/api/errors.py:handle_http_error",
+      "line": 33,
+      "kind": "number"
+    },
+    {
+      "where": "app/domain/validation.py:parse_repeat",
+      "line": 75,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/store.py:__init__",
+      "line": 25,
+      "kind": "number"
+    },
+    {
+      "where": "app/store.py:delete_booking",
+      "line": 96,
+      "kind": "compare"
+    }
+  ]
+}

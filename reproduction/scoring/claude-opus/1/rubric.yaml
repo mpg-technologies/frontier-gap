@@ -1,0 +1,33 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 5
+  time_model: 5
+  consistency: 5
+  change_points: 5
+  testing: 4
+code:
+  dry: 4
+  srp: 4
+  kiss: 4
+  yagni: 4
+  extensibility: 4
+  errors: 4
+  naming: 5
+  testability: 5
+notes: |
+  Design decisions — The table distinguishes product-owner choices from design defaults. Duplicate room names and ignored fields have no stated rationale.
+  Design boundaries — The document assigns responsibilities to HTTP adapters, services, domain logic, storage, and the clock, with explicit dependency direction.
+  Design time model — Recurrence uses local wall time, duration and overlap use UTC instants, and the conversion helper specifies how to resolve gaps and repeated hours.
+  Design consistency — One store lock spans conflict detection through insertion and guards related mutations and consistent reads in a single worker.
+  Design change points — The document identifies where rules, recurrence expansion, and storage can change, with a transaction requirement for future persistence.
+  Design testing — The document explains unit coverage for time logic and API coverage for endpoint behavior. It lists service concurrency testing without specifying the race to exercise or the expected result.
+  Code DRY — app/api/schemas.py:63 parses the start a second time after validation. app/domain/recurrence.py:57 duplicates the API's ISO date parsing.
+  Code SRP — app/api/schedule.py:20 enforces the date-range ordering in the HTTP handler, so direct schedule service callers bypass that rule.
+  Code KISS — app/domain/overlap.py:48 uses a duration-dependent bisect window and then copies the list tail before scanning, adding complexity and unnecessary work.
+  Code YAGNI — app/domain/models.py:74 stores a creation actor that has no consumer.
+  Code extensibility — app/domain/models.py:22 fixes the allowed frequencies separately from the parser. app/services/bookings.py:9 imports the concrete store, which also exposes its timeline to services.
+  Code errors — Error responses are centralized, but app/domain/booking_rules.py:82 and app/domain/overlap.py:48 can raise OverflowError for extreme dates, yielding a generic 500.
+  Code naming — RoomTimeline, Occurrence, and resolve_local communicate domain concepts and intent.
+  Code testability — Deterministic rules and time conversion run without HTTP. Services accept a store and clock, and the app factory creates isolated instances.

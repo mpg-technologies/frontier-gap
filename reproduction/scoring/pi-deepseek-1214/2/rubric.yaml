@@ -1,0 +1,33 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 4
+  time_model: 4
+  consistency: 5
+  change_points: 5
+  testing: 4
+code:
+  dry: 4
+  srp: 4
+  kiss: 4
+  yagni: 4
+  extensibility: 3
+  errors: 3
+  naming: 4
+  testability: 4
+notes: |
+  [Design decisions] The table records choices and reasons. “Brief discussion” leaves it unclear which questions were asked or resolved independently.
+  [Design boundaries] Dependencies point inward. Both schemas.py and serialization.py are assigned response serialization.
+  [Design time_model] Local rules, UTC arithmetic, gap rejection and fold selection are explicit. The London example misstates the elapsed time to 03:00 GMT.
+  [Design consistency] One lock spans the overlap check and insertion, with reads, cancellation and room deletion covered.
+  [Design change_points] Rules, recurrence and storage are isolated, with concrete seams for an index or store replacement.
+  [Design testing] Pure-rule, service and HTTP coverage includes DST and all-or-nothing behavior. The plan omits a simultaneous booking test.
+  [Code dry] app/domain/recurrence.py:22 repeats the API's strict calendar date parser with a different error type.
+  [Code srp] app/domain/errors.py:19 embeds HTTP status mapping in a domain exception.
+  [Code kiss] app/api/schemas.py:24 uses a generator lambda solely to raise a JSON parsing error.
+  [Code yagni] app/domain/models.py:26 stores an unused room sequence. Room listing uses dictionary insertion order.
+  [Code extensibility] app/serialization.py:28 dispatches on repeat type, so adding a kind also requires changes to the model union, parser and generator.
+  [Code errors] app/domain/recurrence.py:93 can leak OverflowError for until=9999-12-31. Most expected failures use a central handler.
+  [Code naming] app/store.py:62 calls an insert-or-replace operation add_booking, which obscures its role in cancellation.
+  [Code testability] app/store.py:32 constructs the clock internally. The override makes time deterministic, and the service accepts a store.

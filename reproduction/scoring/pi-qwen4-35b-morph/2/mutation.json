@@ -1,0 +1,74 @@
+{
+  "killed": 67,
+  "survived": 13,
+  "total": 80,
+  "score": 83.8,
+  "reason": null,
+  "survivors": [
+    {
+      "where": "app/main.py:handle_http_error",
+      "line": 88,
+      "kind": "compare"
+    },
+    {
+      "where": "app/services/bookings.py:_validate_repeat",
+      "line": 343,
+      "kind": "compare"
+    },
+    {
+      "where": "app/services/bookings.py:create",
+      "line": 225,
+      "kind": "compare"
+    },
+    {
+      "where": "app/services/bookings.py:_validate_repeat",
+      "line": 350,
+      "kind": "binop"
+    },
+    {
+      "where": "app/main.py:handle_http_error",
+      "line": 78,
+      "kind": "compare"
+    },
+    {
+      "where": "app/services/bookings.py:create",
+      "line": 144,
+      "kind": "compare"
+    },
+    {
+      "where": "app/services/bookings.py:create",
+      "line": 139,
+      "kind": "number"
+    },
+    {
+      "where": "app/services/bookings.py:_validate_repeat",
+      "line": 352,
+      "kind": "binop"
+    },
+    {
+      "where": "app/main.py:handle_unexpected",
+      "line": 99,
+      "kind": "number"
+    },
+    {
+      "where": "app/services/bookings.py:create",
+      "line": 158,
+      "kind": "number"
+    },
+    {
+      "where": "app/services/bookings.py:_validate_repeat",
+      "line": 337,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/services/bookings.py:_validate_repeat",
+      "line": 341,
+      "kind": "compare"
+    },
+    {
+      "where": "app/services/bookings.py:create",
+      "line": 122,
+      "kind": "number"
+    }
+  ]
+}

@@ -1,4 +1,7 @@
+import json
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -13,10 +16,19 @@ def test_argv_has_no_host_env_and_mounts():
     es = [argv[i + 1] for i, a in enumerate(argv) if a == "-e"]
     assert es == ["UV_CACHE_DIR=/tmp/uv"]
     assert "/k/fg:/kit/fg:ro" in argv and "/k/kit:/kit/kit:ro" in argv and "/r:/run:rw" in argv
-    assert argv[-6:-1] == [scorer.SCORER_IMAGE, "python", "-m", "fg", "test"]
+    assert argv[-6:-1] == [scorer.scorer_image(), "python", "-m", "fg", "test"]
     assert argv[-1] == "/run/workspace"
     with_conn = scorer.podman_argv(["x"], Path("/r"), Path("/k"), "harness")
     assert with_conn[:4] == ["podman", "--connection", "harness", "run"]
+
+
+def test_score_runs_with_only_the_scorers_kit_mounts(tmp_path):
+    shutil.copytree(scorer.ROOT / "fg", tmp_path / "fg", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(scorer.ROOT / "kit" / "scoring", tmp_path / "kit" / "scoring")
+    run = scorer.ROOT / "reproduction" / "scoring" / "claude-opus" / "1"
+    result = subprocess.run([sys.executable, "-E", "-m", "fg", "score", str(run), "--profile", "expanded"],
+                            cwd=tmp_path, capture_output=True, text=True, check=True)
+    assert json.loads(result.stdout)["status"] == "scored"
 
 
 def test_timeout_removes_container():

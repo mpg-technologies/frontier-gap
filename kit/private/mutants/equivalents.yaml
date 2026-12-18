@@ -1,0 +1,14 @@
+# Contract-correct variants of the reference. `fg validate` requires each to PASS every hidden test at its
+# stage, so the tests never demand more than the contract says.
+
+- name: utc_offset_as_z
+  stage: CR1,CR2,CR3,CR4,CR5
+  file: refapp/timeutil.py
+  old: 'return instant.astimezone(tz).isoformat(timespec="seconds")'
+  new: 'return instant.astimezone(tz).isoformat(timespec="seconds").replace("+00:00", "Z")'
+
+- name: post_requires_x_user
+  stage: ''
+  file: refapp/main.py
+  old: app = FastAPI(title="Room booking (reference)")
+  new: "app = FastAPI(title=\"Room booking (reference)\")\n\n\n@app.middleware(\"http\")\nasync def _require_x_user(request, call_next):  # the contract says writes carry X-User\n    if request.method in (\"POST\", \"PUT\", \"DELETE\") and not request.headers.get(\"X-User\"):\n        return __import__(\"fastapi.responses\", fromlist=[\"x\"]).JSONResponse(\n            {\"error\": \"invalid_request\", \"message\": \"X-User header required\"}, status_code=400)\n    return await call_next(request)"

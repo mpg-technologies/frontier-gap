@@ -1,0 +1,44 @@
+{
+  "killed": 73,
+  "survived": 7,
+  "total": 80,
+  "score": 91.2,
+  "reason": null,
+  "survivors": [
+    {
+      "where": "app/domain/service.py:create_room",
+      "line": 46,
+      "kind": "compare"
+    },
+    {
+      "where": "app/main.py:handle_http_error",
+      "line": 51,
+      "kind": "compare"
+    },
+    {
+      "where": "app/domain/store.py:remove_booking",
+      "line": 57,
+      "kind": "compare"
+    },
+    {
+      "where": "app/main.py:handle_validation_error",
+      "line": 40,
+      "kind": "number"
+    },
+    {
+      "where": "app/recurrence.py:validate_repeat",
+      "line": 45,
+      "kind": "compare"
+    },
+    {
+      "where": "app/domain/service.py:create_booking",
+      "line": 163,
+      "kind": "compare"
+    },
+    {
+      "where": "app/domain/store.py:remove_booking",
+      "line": 55,
+      "kind": "compare"
+    }
+  ]
+}

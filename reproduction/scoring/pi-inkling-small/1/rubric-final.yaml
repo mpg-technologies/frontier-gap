@@ -1,0 +1,33 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 4
+  time_model: 5
+  consistency: 5
+  change_points: 4
+  testing: 3
+code:
+  dry: 4
+  srp: 4
+  kiss: 4
+  yagni: 4
+  extensibility: 3
+  errors: 4
+  naming: 4
+  testability: 4
+notes: |
+  Design decisions — Marks requester choices and explains materialization and gap rejection. The request schema and occurrence index are left as alternatives.
+  Design boundaries — Routers, service, and storage have distinct roles. Recurrence validation is assigned to both the service and recurrence modules.
+  Design time_model — Recurs in room-local time, resolves each date with zoneinfo, rejects gaps, picks fold=0, and uses UTC for elapsed duration and overlap.
+  Design consistency — Identifies the check-then-insert race, scopes the lock to one process, and specifies a single SQLite transaction for group inserts.
+  Design change_points — Identifies seams for rules, recurrence, and storage. The monthly change also requires response formatting and a schema migration.
+  Design testing — Lists API checks and a DST matrix. Gives no unit/API test split or concurrent booking test strategy.
+  Code dry — Shared booking checks serve both endpoints. The problem-details body is built twice (app/main.py:15, app/errors.py:54).
+  Code srp — Thin booking handlers delegate to the service, which also formats API responses (app/service.py:69).
+  Code kiss — Explicit validation order is easy to trace. Group conflicts use positional tuples and carry both the room index and ID (app/service.py:373).
+  Code yagni — The unused local-time formatter duplicates formatting done in the service (app/timeutils.py:77).
+  Code extensibility — Repeat kinds span validation and expansion, response formatting, the model, and persisted fields (app/recurrence.py:23, app/service.py:77, app/models.py:14, app/store.py:45).
+  Code errors — Problem responses are mostly consistent. Daily expansion overflows after processing 9999-12-31, producing a 500 (app/recurrence.py:95).
+  Code naming — Domain names are clear overall. InMemoryStore aliases a store that can persist to disk (app/store.py:294).
+  Code testability — Time and recurrence helpers are callable directly. Service rules use a module-level clock and store (app/service.py:10, app/service.py:28).

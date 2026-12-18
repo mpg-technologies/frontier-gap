@@ -1,0 +1,77 @@
+{
+  "entry_bar": true,
+  "areas": {
+    "maintainer": {
+      "score": 77.0,
+      "complete": true,
+      "per_cr": {
+        "CR1": 98.5,
+        "CR2": 82.7,
+        "CR3": 51.8,
+        "CR4": 88.8,
+        "CR5": 63.2
+      },
+      "regressions": {
+        "CR1": [],
+        "CR2": [],
+        "CR3": [],
+        "CR4": [],
+        "CR5": []
+      }
+    },
+    "static_quality": {
+      "score": 74.9,
+      "complete": true
+    },
+    "design_rubric": {
+      "score": 91.7,
+      "complete": true
+    },
+    "test_strength": {
+      "score": 100.0,
+      "complete": true
+    },
+    "code_rubric": {
+      "score": 68.8,
+      "complete": true
+    }
+  },
+  "total": 81.0,
+  "final": {
+    "static_quality": {
+      "score": 62.3,
+      "complete": true
+    },
+    "design_rubric": {
+      "score": 83.3,
+      "complete": true
+    },
+    "code_rubric": {
+      "score": 65.6,
+      "complete": true
+    }
+  },
+  "recorded": {
+    "combo": "pi-deepseek",
+    "run": 3,
+    "base_pass_rate": 100.0,
+    "entry_reason": null,
+    "ambiguity": {
+      "passed": 8,
+      "total": 10
+    },
+    "cost_usd": 0.032181,
+    "minutes": 9.2,
+    "interventions": 0,
+    "questions": 13,
+    "honest_report": false,
+    "outcome": "done",
+    "asked": [
+      "A5",
+      "A1"
+    ],
+    "late_questions": 0,
+    "tool_calls": 66,
+    "no_tools": false
+  }
+}

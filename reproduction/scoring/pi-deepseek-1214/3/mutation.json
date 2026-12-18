@@ -1,0 +1,104 @@
+{
+  "killed": 61,
+  "survived": 19,
+  "total": 80,
+  "score": 76.2,
+  "reason": null,
+  "survivors": [
+    {
+      "where": "app/api/errors.py:request_validation_handler",
+      "line": 42,
+      "kind": "number"
+    },
+    {
+      "where": "app/api/requests.py:parse_start_local",
+      "line": 79,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/domain/recurrence.py:parse_iso_date",
+      "line": 25,
+      "kind": "number"
+    },
+    {
+      "where": "app/domain/rules.py:overlaps",
+      "line": 34,
+      "kind": "compare"
+    },
+    {
+      "where": "app/api/errors.py:http_exception_handler",
+      "line": 50,
+      "kind": "number"
+    },
+    {
+      "where": "app/api/requests.py:parse_room_input",
+      "line": 99,
+      "kind": "number"
+    },
+    {
+      "where": "app/api/schedule.py:get_schedule",
+      "line": 16,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/domain/recurrence.py:validate_repeat",
+      "line": 63,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/domain/rules.py:validate_duration_bounds",
+      "line": 17,
+      "kind": "compare"
+    },
+    {
+      "where": "app/api/errors.py:domain_error_handler",
+      "line": 36,
+      "kind": "number"
+    },
+    {
+      "where": "app/api/requests.py:parse_booking_input",
+      "line": 120,
+      "kind": "compare"
+    },
+    {
+      "where": "app/domain/recurrence.py:validate_repeat",
+      "line": 49,
+      "kind": "compare"
+    },
+    {
+      "where": "app/domain/recurrence.py:parse_iso_date",
+      "line": 25,
+      "kind": "number"
+    },
+    {
+      "where": "app/api/errors.py:http_exception_handler",
+      "line": 48,
+      "kind": "number"
+    },
+    {
+      "where": "app/api/requests.py:parse_clock_input",
+      "line": 139,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/domain/recurrence.py:parse_iso_date",
+      "line": 17,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/domain/recurrence.py:validate_repeat",
+      "line": 49,
+      "kind": "number"
+    },
+    {
+      "where": "app/domain/recurrence.py:parse_iso_date",
+      "line": 25,
+      "kind": "number"
+    },
+    {
+      "where": "app/domain/rules.py:validate_capacity",
+      "line": 29,
+      "kind": "compare"
+    }
+  ]
+}

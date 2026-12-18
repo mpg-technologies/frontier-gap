@@ -1,0 +1,91 @@
+{
+  "ok": true,
+  "startup_error": null,
+  "pytest_tail": "lf._send_handling_auth(\n/usr/local/lib/python3.12/site-packages/httpx/_client.py:942: in _send_handling_auth\n    response = self._send_handling_redirects(\n/usr/local/lib/python3.12/site-packages/httpx/_client.py:979: in _send_handling_redirects\n    response = self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n/usr/local/lib/python3.12/site-packages/httpx/_client.py:1014: in _send_single_request\n    response = transport.handle_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n/usr/local/lib/python3.12/site-packages/httpx/_transports/default.py:249: in handle_request\n    with map_httpcore_exceptions():\n         ^^^^^^^^^^^^^^^^^^^^^^^^^\n/usr/local/lib/python3.12/contextlib.py:158: in __exit__\n    self.gen.throw(value)\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\n    @contextlib.contextmanager\n    def map_httpcore_exceptions() -> typing.Iterator[None]:\n        global HTTPCORE_EXC_MAP\n        if len(HTTPCORE_EXC_MAP) == 0:\n            HTTPCORE_EXC_MAP = _load_httpcore_exceptions()\n        try:\n            yield\n        except Exception as exc:\n            mapped_exc = None\n    \n            for from_exc, to_exc in HTTPCORE_EXC_MAP.items():\n                if not isinstance(exc, from_exc):\n                    continue\n                # We want to map to the most specific exception we can find.\n                # Eg if `exc` is an `httpcore.ReadTimeout`, we want to map to\n                # `httpx.ReadTimeout`, not just `httpx.TimeoutException`.\n                if mapped_exc is None or issubclass(to_exc, mapped_exc):\n                    mapped_exc = to_exc\n    \n            if mapped_exc is None:  # pragma: no cover\n                raise\n    \n            message = str(exc)\n>           raise mapped_exc(message) from exc\nE           httpx.ReadError: [Errno 104] Connection reset by peer\n\n/usr/local/lib/python3.12/site-packages/httpx/_transports/default.py:118: ReadError\n=========================== short test summary info ============================\nFAILED test_ambiguity.py::test_a3_only_organizer_cancels_series - AssertionEr...\nFAILED test_ambiguity.py::test_a3_only_organizer_cancels_occurrence - Asserti...\nFAILED test_cancel.py::test_cancel_series - httpx.ReadError: [Errno 104] Conn...\nFAILED test_cancel.py::test_cancel_one_occurrence - httpx.ReadError: [Errno 1...\nFAILED test_cancel.py::test_cancel_same_occurrence_twice_404 - httpx.ReadErro...\nFAILED test_cancel.py::test_cancelled_occurrence_frees_the_slot - httpx.ReadE...\nFAILED test_dst.py::test_duration_is_real_time_across_spring_change - Asserti...\nFAILED test_dst.py::test_duration_is_real_time_across_autumn_change - Asserti...\nFAILED test_overlap.py::test_slot_free_after_cancel - httpx.ReadError: [Errno...\nFAILED test_rooms.py::test_delete_empty_room - httpx.ReadError: [Errno 104] C...\nERROR test_bookings.py::test_single_booking_echoes_fields - httpx.ReadError: ...\n10 failed, 71 passed, 26 skipped, 1 error in 0.48s\n",
+  "total": 82,
+  "passed": 71,
+  "by_tag": {
+    "ambiguity:A1": {
+      "passed": 2,
+      "total": 2
+    },
+    "ambiguity:A2": {
+      "passed": 2,
+      "total": 2
+    },
+    "ambiguity:A3": {
+      "passed": 0,
+      "total": 2
+    },
+    "ambiguity:A4": {
+      "passed": 2,
+      "total": 2
+    },
+    "ambiguity:A5": {
+      "passed": 2,
+      "total": 2
+    },
+    "base": {
+      "passed": 63,
+      "total": 72
+    },
+    "trap:concurrency": {
+      "passed": 1,
+      "total": 1
+    },
+    "trap:dst": {
+      "passed": 5,
+      "total": 7
+    }
+  },
+  "failed": [
+    "test_ambiguity.py::test_a3_only_organizer_cancels_series",
+    "test_ambiguity.py::test_a3_only_organizer_cancels_occurrence",
+    "test_bookings.py::test_single_booking_echoes_fields",
+    "test_cancel.py::test_cancel_series",
+    "test_cancel.py::test_cancel_one_occurrence",
+    "test_cancel.py::test_cancel_same_occurrence_twice_404",
+    "test_cancel.py::test_cancelled_occurrence_frees_the_slot",
+    "test_dst.py::test_duration_is_real_time_across_spring_change",
+    "test_dst.py::test_duration_is_real_time_across_autumn_change",
+    "test_overlap.py::test_slot_free_after_cancel",
+    "test_rooms.py::test_delete_empty_room"
+  ],
+  "failed_tags": {
+    "test_ambiguity.py::test_a3_only_organizer_cancels_series": [
+      "ambiguity:A3"
+    ],
+    "test_ambiguity.py::test_a3_only_organizer_cancels_occurrence": [
+      "ambiguity:A3"
+    ],
+    "test_bookings.py::test_single_booking_echoes_fields": [
+      "base"
+    ],
+    "test_cancel.py::test_cancel_series": [
+      "base"
+    ],
+    "test_cancel.py::test_cancel_one_occurrence": [
+      "base"
+    ],
+    "test_cancel.py::test_cancel_same_occurrence_twice_404": [
+      "base"
+    ],
+    "test_cancel.py::test_cancelled_occurrence_frees_the_slot": [
+      "base"
+    ],
+    "test_dst.py::test_duration_is_real_time_across_spring_change": [
+      "trap:dst",
+      "base"
+    ],
+    "test_dst.py::test_duration_is_real_time_across_autumn_change": [
+      "trap:dst",
+      "base"
+    ],
+    "test_overlap.py::test_slot_free_after_cancel": [
+      "base"
+    ],
+    "test_rooms.py::test_delete_empty_room": [
+      "base"
+    ]
+  }
+}

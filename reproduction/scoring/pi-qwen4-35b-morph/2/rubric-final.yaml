@@ -1,0 +1,38 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 4
+  time_model: 5
+  consistency: 4
+  change_points: 5
+  testing: 4
+code:
+  dry: 4
+  srp: 3
+  kiss: 4
+  yagni: 4
+  extensibility: 3
+  errors: 4
+  naming: 4
+  testability: 4
+notes: |
+  Design
+  decisions — Distinguishes product-owner clarifications from local choices and explains most trade-offs. Duplicate room names have no stated rationale (docs/design.md:76).
+  boundaries — Gives HTTP, services, time helpers and storage clear roles. The test-hook router bypasses services, and the text assigns clock reset inconsistently (docs/design.md:338, docs/design.md:351, docs/design.md:366).
+  time_model — Specifies wall-clock recurrence, UTC comparison and duration, gap rejection, first-fold selection and where conversions happen (docs/design.md:145).
+  consistency — Identifies the check-then-insert race and covers it with one lock through commit in a single worker. Group validation under that lock leaves rollback after a failed write unspecified (docs/design.md:378, docs/design.md:589).
+  change_points — Localizes slot rules to service constants, date generation to time helpers and persistence to the store. The change log shows how those seams were used (docs/design.md:463, docs/design.md:482, docs/design.md:509).
+  testing — Defines unit and API coverage for time, error ordering and lifecycle behavior. The strategy gives no simultaneous-request case (docs/design.md:424).
+
+  Code
+  dry — Single and group creation share the validation pipeline. Both cancellation methods repeat the organizer check (app/services/bookings.py:411).
+  srp — Routes are thin. The booking service parses schedule queries, reads storage and builds response dictionaries in one method (app/services/bookings.py:93).
+  kiss — Validation order is easy to follow. The three-level conflict scan recalculates candidate end times for each existing occurrence (app/services/bookings.py:350).
+  yagni — Uses concrete services. The startup-loaded dictionary mirror duplicates SQLite state for a single-worker service with no stated need for an in-memory read cache (app/store.py:158).
+  extensibility — Recurrence expansion is isolated, but a new kind can also require validation, response serialization and persisted fields (app/services/bookings.py:439, app/timeutil.py:160, app/store.py:289).
+  errors — A shared RFC 7807 renderer handles domain and framework failures. Daily and weekly iteration can overflow on a valid 9999-12-31 end date and fall through to a generic 500 (app/timeutil.py:167).
+  naming — Most names use domain terms and distinguish local time from UTC. candidate_spans contains start dates and instants without end instants (app/services/bookings.py:340).
+  testability — Services accept a clock and store, and time helpers are directly testable. Importing the API factory opens the configured database before a fixture can supply its own path (app/main.py:111).
+
+  Review based on source inspection. The test suite could not run because pytest was unavailable and the configured package index did not supply the required FastAPI version.

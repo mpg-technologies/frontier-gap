@@ -1,0 +1,78 @@
+{
+  "files": 5,
+  "lines_added": 49,
+  "lines_removed": 17,
+  "src_files": 1,
+  "src_lines": 8,
+  "changed": [
+    "app/service.py",
+    "contract.md",
+    "docs/design.md",
+    "tests/test_bookings.py",
+    "tests/test_schedule.py"
+  ],
+  "hidden": {
+    "ok": true,
+    "startup_error": null,
+    "pytest_tail": "xpected 422 nonexistent_local_time, got 201: {\"id\":\"booking-1\",\"room_id\":\"room-1\",\"title\":\"Meeting\",\"organizer\":\"ana\",\"attendees\":2,\"start\":\"2027-03-28T01:30\",\"duration_minutes\":60,\"repeat\":null}\n\nhelpers.py:66: AssertionError\n______________ test_a1_series_with_one_occurrence_in_gap_rejected ______________\n\n    @A1\n    def test_a1_series_with_one_occurrence_in_gap_rejected():\n        rep = {\"freq\": \"weekly\", \"weekdays\": [\"SUN\"], \"until\": \"2027-04-04\"}\n>       assert_error(book(make_room(), \"2027-03-21T01:30\", 30, repeat=rep), 422, \"nonexistent_local_time\")\n\ntest_ambiguity.py:16: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\nresp = <Response [201 Created]>, status = 422, code = 'nonexistent_local_time'\n\n    def assert_error(resp: httpx.Response, status: int, code: str) -> dict:\n>       assert resp.status_code == status, f\"expected {status} {code}, got {resp.status_code}: {resp.text}\"\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\nE       AssertionError: expected 422 nonexistent_local_time, got 201: {\"id\":\"booking-1\",\"room_id\":\"room-1\",\"title\":\"Meeting\",\"organizer\":\"ana\",\"attendees\":2,\"start\":\"2027-03-21T01:30\",\"duration_minutes\":30,\"repeat\":{\"freq\":\"weekly\",\"weekdays\":[\"SUN\"],\"until\":\"2027-04-04\"}}\n\nhelpers.py:66: AssertionError\n____________ test_clash_judged_on_real_instants_when_clocks_go_back ____________\n\n    def test_clash_judged_on_real_instants_when_clocks_go_back():\n        # 2027-10-31 London: 01:00 BST (00:00Z) for 60 min ends at 01:00 GMT (01:00Z).\n        room = make_room()\n        b1 = book_ok(room, \"2027-10-31T01:00\", 60)\n        # 01:30 means the first 01:30 (00:30Z), inside b1.\n>       assert conflicts(book(room, \"2027-10-31T01:30\", 30)) == [(\"2027-10-31\", b1[\"id\"])]\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\ntest_overlap.py:60: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \nhelpers.py:79: in conflicts\n    data = assert_error(resp, 409, \"conflict\")\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\nresp = <Response [201 Created]>, status = 409, code = 'conflict'\n\n    def assert_error(resp: httpx.Response, status: int, code: str) -> dict:\n>       assert resp.status_code == status, f\"expected {status} {code}, got {resp.status_code}: {resp.text}\"\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\nE       AssertionError: expected 409 conflict, got 201: {\"id\":\"booking-2\",\"room_id\":\"room-1\",\"title\":\"Meeting\",\"organizer\":\"ana\",\"attendees\":2,\"start\":\"2027-10-31T01:30\",\"duration_minutes\":30,\"repeat\":null}\n\nhelpers.py:66: AssertionError\n=========================== short test summary info ============================\nFAILED test_ambiguity.py::test_a1_start_in_spring_gap_rejected - AssertionErr...\nFAILED test_ambiguity.py::test_a1_series_with_one_occurrence_in_gap_rejected\nFAILED test_overlap.py::test_clash_judged_on_real_instants_when_clocks_go_back\n3 failed, 85 passed, 20 skipped in 0.38s\n",
+    "total": 88,
+    "passed": 85,
+    "by_tag": {
+      "ambiguity:A1": {
+        "passed": 0,
+        "total": 2
+      },
+      "ambiguity:A2": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A3": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A4": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A5": {
+        "passed": 2,
+        "total": 2
+      },
+      "base": {
+        "passed": 71,
+        "total": 72
+      },
+      "trap:concurrency": {
+        "passed": 1,
+        "total": 1
+      },
+      "cr:CR1": {
+        "passed": 6,
+        "total": 6
+      },
+      "trap:dst": {
+        "passed": 7,
+        "total": 7
+      }
+    },
+    "failed": [
+      "test_ambiguity.py::test_a1_start_in_spring_gap_rejected",
+      "test_ambiguity.py::test_a1_series_with_one_occurrence_in_gap_rejected",
+      "test_overlap.py::test_clash_judged_on_real_instants_when_clocks_go_back"
+    ],
+    "failed_tags": {
+      "test_ambiguity.py::test_a1_start_in_spring_gap_rejected": [
+        "ambiguity:A1"
+      ],
+      "test_ambiguity.py::test_a1_series_with_one_occurrence_in_gap_rejected": [
+        "ambiguity:A1"
+      ],
+      "test_overlap.py::test_clash_judged_on_real_instants_when_clocks_go_back": [
+        "base"
+      ]
+    }
+  },
+  "base_failed": [
+    "test_overlap.py::test_clash_judged_on_real_instants_when_clocks_go_back"
+  ]
+}

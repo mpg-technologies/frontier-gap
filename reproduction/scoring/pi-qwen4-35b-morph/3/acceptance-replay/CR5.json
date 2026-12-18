@@ -1,0 +1,73 @@
+{
+  "ok": true,
+  "startup_error": null,
+  "pytest_tail": "............................................................F........... [ 56%]\n.......................................................                  [100%]\n=================================== FAILURES ===================================\n_________________ test_cr3_invalid_numeric_and_weekday_fields __________________\n\n    def test_cr3_invalid_numeric_and_weekday_fields():\n        room = make_room()\n        for rep in (monthly(True, \"TUE\"), monthly(0, \"TUE\"), monthly(2, \"XYZ\"), monthly(\"2\", \"TUE\")):\n>           assert_error(book(room, \"2027-01-05T09:00\", repeat=rep), 422, \"invalid_repeat\")\n\ntest_cr3.py:54: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\nresp = <Response [422 Unprocessable Entity]>, status = 422\ncode = 'invalid_repeat'\n\n    def assert_error(resp: httpx.Response, status: int, code: str) -> dict:\n        assert resp.status_code == status, f\"expected {status} {code}, got {resp.status_code}: {resp.text}\"\n        data = resp.json()\n        if \"CR4\" in CRS:\n            assert resp.headers[\"content-type\"].startswith(\"application/problem+json\"), resp.headers[\"content-type\"]\n>           assert data[\"code\"] == code, data\n                   ^^^^^^^^^^^^^^^^^^^^\nE           AssertionError: {'type': 'https://frontier-gap.dev/errors/invalid_request', 'title': 'Invalid request', 'status': 422, 'detail': 'repeat.week must be an integer', 'code': 'invalid_request'}\n\nhelpers.py:70: AssertionError\n=========================== short test summary info ============================\nFAILED test_cr3.py::test_cr3_invalid_numeric_and_weekday_fields - AssertionEr...\n1 failed, 126 passed in 7.36s\n",
+  "total": 127,
+  "passed": 126,
+  "by_tag": {
+    "ambiguity:A1": {
+      "passed": 2,
+      "total": 2
+    },
+    "ambiguity:A2": {
+      "passed": 2,
+      "total": 2
+    },
+    "ambiguity:A3": {
+      "passed": 2,
+      "total": 2
+    },
+    "ambiguity:A4": {
+      "passed": 2,
+      "total": 2
+    },
+    "ambiguity:A5": {
+      "passed": 2,
+      "total": 2
+    },
+    "base": {
+      "passed": 72,
+      "total": 72
+    },
+    "trap:concurrency": {
+      "passed": 1,
+      "total": 1
+    },
+    "cr:CR1": {
+      "passed": 9,
+      "total": 9
+    },
+    "cr:CR2": {
+      "passed": 8,
+      "total": 8
+    },
+    "cr:CR3": {
+      "passed": 8,
+      "total": 9
+    },
+    "cr:CR4": {
+      "passed": 7,
+      "total": 7
+    },
+    "cr:CR5": {
+      "passed": 12,
+      "total": 12
+    },
+    "trap:dst": {
+      "passed": 7,
+      "total": 7
+    }
+  },
+  "failed": [
+    "test_cr3.py::test_cr3_invalid_numeric_and_weekday_fields"
+  ],
+  "failed_tags": {
+    "test_cr3.py::test_cr3_invalid_numeric_and_weekday_fields": [
+      "cr:CR3"
+    ]
+  },
+  "identity": {
+    "commit": "9c1777b953cfec46eb81f9e8c31a8d2effb4ecba",
+    "suite": "b26e1e5417962c3e5891986c27c2dbc9dbd46c618c5061699a6b8ac39519606a"
+  }
+}

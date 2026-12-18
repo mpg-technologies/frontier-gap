@@ -1,0 +1,38 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 5
+  time_model: 5
+  consistency: 5
+  change_points: 5
+  testing: 4
+code:
+  dry: 4
+  srp: 3
+  kiss: 4
+  yagni: 4
+  extensibility: 3
+  errors: 3
+  naming: 5
+  testability: 4
+notes: |
+  Design
+  - decisions — Records the choices and several trade-offs, but does not say which choices were clarified with the requester or made independently (docs/design.md:27).
+  - boundaries — Assigns routing, use cases, state, time conversion, and recurrence clear responsibilities and shows dependency direction.
+  - time_model — Specifies wall-clock recurrence, DST gap rejection and first-fold selection, UTC overlap checks, and elapsed duration.
+  - consistency — Identifies the check-then-insert race and keeps both operations under one store lock within the single process.
+  - change_points — Locates booking rules in the service, recurrence in its own module, and a future interval index behind the store.
+  - testing — Calls for unit and API tests and lists DST and atomic-failure cases, but omits simultaneous requests (docs/design.md:581).
+
+  Code
+  - dry — Core rules have shared helpers, but the live-occurrence filter is repeated in scheduling, deletion, and conflict checks (app/domain/service.py:249).
+  - srp — Routes are thin, but the booking use case embeds HTTP status codes in domain validation (app/domain/service.py:111).
+  - kiss — The validation order is readable, but booking creation is one long method that also constructs occurrences and commits the booking (app/domain/service.py:101).
+  - yagni — Room and booking objects carry unused creation sequence fields (app/domain/models.py:23).
+  - extensibility — The service uses the concrete store's lock and dictionaries directly. Adding a repeat kind also reaches the model and serializer (app/domain/service.py:104, app/domain/models.py:28, app/api/schemas.py:27).
+  - errors — Expected failures share an ApiError handler. A UTC booking starting at 9999-12-31T23:45 for 15 minutes raises an unmapped OverflowError (app/domain/service.py:153).
+  - naming — Domain names and explicit local/UTC suffixes make the data flow easy to follow.
+  - testability — Clock and store are injectable and time helpers are pure, but duration and step rules require invoking the stateful booking use case (app/domain/service.py:109).
+
+  Direct checks covered concurrent conflicts, DST recurrence, gaps, and folds. The pytest suite could not run because its dependencies were unavailable.

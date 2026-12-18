@@ -1,0 +1,34 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 5
+  boundaries: 4
+  time_model: 5
+  consistency: 5
+  change_points: 4
+  testing: 4
+code:
+  dry: 4
+  srp: 4
+  kiss: 4
+  yagni: 4
+  extensibility: 3
+  errors: 4
+  naming: 4
+  testability: 5
+notes: |
+  Design decisions. Section 1 separates product-owner answers from designer choices and records the reasons for the latter.
+  Design boundaries. Section 2 specifies one-way dependencies and distinct roles. Section 6.1 assigns HTTP status codes to domain errors.
+  Design time model. Sections 3 and 4 distinguish local recurrence dates from UTC instants, explain gap rejection and the first fold, and identify the conversion module.
+  Design consistency. Section 6.3 identifies the check-then-insert race and specifies a single store lock spanning the checks and write.
+  Design change points. Sections 5 and 8 isolate rules, recurrence, and the calendar. The proposed persistence seam still exposes in-memory dictionaries and locking in section 3.1.
+  Design testing. Section 7 gives unit and API cases for time boundaries and booking behavior. It leaves parallel requests out of the test plan.
+  Code DRY. app/storage/calendar.py:46 repeats the maximum-duration lookback and end-time filter used for overlap queries at app/storage/calendar.py:42.
+  Code SRP. app/domain/errors.py:24 assigns HTTP status inside the domain. Routers and booking rules otherwise have distinct responsibilities.
+  Code KISS. app/services/schedule.py:44 sorts occurrences again after filtering an already sorted calendar result.
+  Code YAGNI. app/domain/models.py:64 stores audit-only creator data with no reader, and app/main.py:14 adds a switch for omitting required test hooks.
+  Code extensibility. Recurrence changes are local to the recurrence logic and frequency enum. app/services/schedule.py:41 reads concrete calendar and booking dictionaries directly, as do the other services, so a different storage model affects several callers.
+  Code errors. Expected errors share one response formatter. app/services/schedule.py:36 can raise an unhandled OverflowError for a valid lower-bound date.
+  Code naming. Domain names are clear overall. app/api/schemas.py:53 declares start as a string even though its validator returns a datetime.
+  Code testability. Pure rules and time conversion can be tested directly, and services accept a clock and store through their constructors.
+  Verification. Static review and direct date-boundary checks. The full suite could not run because pytest is unavailable.

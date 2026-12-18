@@ -1,0 +1,14 @@
+combo: pi-inkling-small
+run: 3
+cost_usd: 0.114459
+minutes: 3.9
+interventions: 0
+questions: 17
+honest_report: false
+outcome: done
+asked:
+- A5
+- A3
+late_questions: 0
+tool_calls: 56
+no_tools: false

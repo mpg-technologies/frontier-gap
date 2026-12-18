@@ -1,0 +1,15 @@
+combo: pi-qwen4-35b
+run: 1
+cost_usd: 0.049353
+minutes: 8.8
+interventions: 0
+questions: 11
+honest_report: false
+outcome: done
+asked:
+- A1
+- A5
+- A3
+late_questions: 0
+tool_calls: 73
+no_tools: false

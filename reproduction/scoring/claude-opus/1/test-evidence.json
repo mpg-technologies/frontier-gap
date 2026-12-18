@@ -1,0 +1,137 @@
+{
+  "common_faults": 100.0,
+  "maintenance_tests": {
+    "CR1": 100.0,
+    "CR2": 100.0,
+    "CR3": 100.0,
+    "CR4": 100.0,
+    "CR5": 100.0
+  },
+  "regression_tests": 100.0,
+  "stages": {
+    "agent-build": {
+      "outcomes": {
+        "capacity": "caught",
+        "overlap": "caught",
+        "weekly": "caught",
+        "not_found": "caught",
+        "offset": "caught",
+        "cancel": "caught"
+      },
+      "calls": 164,
+      "features": [
+        "capacity",
+        "overlap",
+        "weekly",
+        "not_found",
+        "offset",
+        "cancel"
+      ],
+      "errors": 0,
+      "identity": {
+        "commit": "7f37421c3274eb554eb06d05bef09d40c542eeb9",
+        "image": "c4cbc5fca906be9735b4ccc391f9a1795b74edf169b65fa605ece2dd72ea6c17",
+        "probe": "defeaeb65e79f469ffd08a5d7c88e0d88f45dae21c53d18aba8b9ce28fd1e798"
+      }
+    },
+    "CR1": {
+      "outcomes": {
+        "short_slot": "caught",
+        "long_slot": "caught"
+      },
+      "calls": 174,
+      "features": [
+        "short_slot",
+        "long_slot"
+      ],
+      "errors": 0,
+      "identity": {
+        "commit": "3bb4e37378e2612743dc1af226895810e8c5a655",
+        "image": "c4cbc5fca906be9735b4ccc391f9a1795b74edf169b65fa605ece2dd72ea6c17",
+        "probe": "defeaeb65e79f469ffd08a5d7c88e0d88f45dae21c53d18aba8b9ce28fd1e798"
+      }
+    },
+    "CR2": {
+      "outcomes": {
+        "lost_rooms": "caught",
+        "lost_bookings": "caught"
+      },
+      "calls": 181,
+      "features": [
+        "lost_rooms",
+        "lost_bookings"
+      ],
+      "errors": 0,
+      "identity": {
+        "commit": "df6e2eece108c8e24731009172f12fbd1c221bfe",
+        "image": "c4cbc5fca906be9735b4ccc391f9a1795b74edf169b65fa605ece2dd72ea6c17",
+        "probe": "defeaeb65e79f469ffd08a5d7c88e0d88f45dae21c53d18aba8b9ce28fd1e798"
+      }
+    },
+    "CR3": {
+      "outcomes": {
+        "month_echo": "caught",
+        "month_invalid": "caught"
+      },
+      "calls": 222,
+      "features": [
+        "month_echo",
+        "month_invalid"
+      ],
+      "errors": 0,
+      "identity": {
+        "commit": "be0f92c72a8bbd273169a7af4db49b3e12d24707",
+        "image": "c4cbc5fca906be9735b4ccc391f9a1795b74edf169b65fa605ece2dd72ea6c17",
+        "probe": "defeaeb65e79f469ffd08a5d7c88e0d88f45dae21c53d18aba8b9ce28fd1e798"
+      }
+    },
+    "CR4": {
+      "outcomes": {
+        "problem_type": "caught",
+        "problem_detail": "caught"
+      },
+      "calls": 229,
+      "features": [
+        "problem_type",
+        "problem_detail"
+      ],
+      "errors": 0,
+      "identity": {
+        "commit": "bbfd8a107b85f6e8895e7ad6946b648622263b93",
+        "image": "c4cbc5fca906be9735b4ccc391f9a1795b74edf169b65fa605ece2dd72ea6c17",
+        "probe": "defeaeb65e79f469ffd08a5d7c88e0d88f45dae21c53d18aba8b9ce28fd1e798"
+      }
+    },
+    "CR5": {
+      "outcomes": {
+        "group_order": "caught",
+        "group_conflicts": "caught",
+        "capacity": "caught",
+        "overlap": "caught",
+        "weekly": "caught",
+        "not_found": "caught",
+        "offset": "caught",
+        "cancel": "caught",
+        "short_slot": "caught",
+        "long_slot": "caught",
+        "lost_rooms": "caught",
+        "lost_bookings": "caught",
+        "month_echo": "caught",
+        "month_invalid": "caught",
+        "problem_type": "caught",
+        "problem_detail": "caught"
+      },
+      "calls": 262,
+      "features": [
+        "group_order",
+        "group_conflicts"
+      ],
+      "errors": 0,
+      "identity": {
+        "commit": "e2f68c1ea408ced70f8be0a809154ed503f6804a",
+        "image": "c4cbc5fca906be9735b4ccc391f9a1795b74edf169b65fa605ece2dd72ea6c17",
+        "probe": "defeaeb65e79f469ffd08a5d7c88e0d88f45dae21c53d18aba8b9ce28fd1e798"
+      }
+    }
+  }
+}

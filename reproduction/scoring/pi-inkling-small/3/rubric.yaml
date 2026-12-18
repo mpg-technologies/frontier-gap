@@ -1,0 +1,34 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 4
+  time_model: 5
+  consistency: 5
+  change_points: 4
+  testing: 4
+code:
+  dry: 3
+  srp: 3
+  kiss: 4
+  yagni: 3
+  extensibility: 3
+  errors: 3
+  naming: 4
+  testability: 4
+notes: |
+  Design decisions (§§3–6, 9) explain the main trade-offs and identify two requester decisions. The rationale for rejecting unknown repeat keys is thin.
+  Design boundaries (§§7–8) assign clear module roles. Routes also take the store lock, coupling HTTP handlers to storage.
+  Design time_model (§3) separates wall-clock recurrence from UTC instant comparisons and specifies elapsed duration, gap shifts, fold selection and where localization happens.
+  Design consistency (§7) explains the check-then-insert race and holds one process-wide lock across the full read, check and write.
+  Design change_points (§8) isolate recurrence, time rules and the in-memory maps. A database swap would also have to account for the lock that routes take directly.
+  Design testing (§§3, 8, 10) specifies unit coverage for gap handling and HTTP coverage for business rules, with concrete DST cases. It omits a simultaneous-booking test.
+  Code dry (app/service.py:97) repeats the time-zone shape check in app/timeutil.py:83. Duration, step and occurrence expansion are shared.
+  Code srp (app/service.py:161) embeds HTTP status codes in booking rules. Schedule response formatting also lives in the service.
+  Code kiss (app/recurrence.py:134) passes both a raw start string and its parsed components through the expander even though it only uses the components.
+  Code yagni (app/service.py:103) adds a room deletion restriction beyond the fixed API. There is also an unused booking creation sequence in app/storage.py:123.
+  Code extensibility (app/routes/bookings.py:17) couples the handler to the store lock, so a new backend must preserve that mechanism or change callers. Repeat behavior is largely local to the recurrence module.
+  Code errors (app/service.py:134) returns invalid_request for a non-object repeat even though the recurrence rules specify invalid_repeat. Most application errors use the common envelope.
+  Code naming (app/service.py:40) calls a required-header check optional_x_user. Room, booking and occurrence names are generally clear.
+  Code testability (app/timeutil.py:29) uses a process-wide clock override that cannot be injected per service instance. The store is passed in and recurrence expansion can be tested directly.
+  Code correctness (app/service.py:212) compares datetimes in the same room zone, so Python can miss real overlaps during fall-back when the wall clock repeats.

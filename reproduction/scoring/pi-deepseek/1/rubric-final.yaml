@@ -1,0 +1,39 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 4
+  time_model: 5
+  consistency: 5
+  change_points: 4
+  testing: 4
+code:
+  dry: 4
+  srp: 3
+  kiss: 4
+  yagni: 4
+  extensibility: 3
+  errors: 3
+  naming: 5
+  testability: 4
+notes: |
+  Design
+  - decisions — The trade-off table gives reasons and identifies approved gap and deletion rules. It leaves unclear which other choices were discussed with the user.
+  - boundaries — Modules have stated responsibilities. The store's exposed mappings and caller-held lock blur the service/storage boundary.
+  - time_model — Recurrence stays in room-local wall time. UTC drives overlap and elapsed duration. The document specifies gap rejection, earlier-fold selection, and conversion back for display.
+  - consistency — A process-wide RLock covers conflict checks through commit to prevent simultaneous requests from booking the same slot. Group writes use one SQLite transaction.
+  - change_points — The document locates recurrence, validation, and persistence changes. A replacement store must still support the exposed in-memory mappings and indexes.
+  - testing — The plan identifies pure time tests, clock-controlled service checks, and HTTP coverage. Its conflict scenarios omit simultaneous submissions.
+
+  Code
+  - dry — Single and group creation share core rules but duplicate booking construction and index updates (`app/domain/bookings.py:244`).
+  - srp — Booking logic selects HTTP status codes directly (`app/domain/bookings.py:166`).
+  - kiss — Three dataclasses carry the same booking fields, requiring manual copying for both request types (`app/domain/validation.py:49`).
+  - yagni — The unused ZoneInfo wrapper adds an entry point with no caller (`app/domain/timeutil.py:39`).
+  - extensibility — A repeat kind with new fields needs parsing, model, serialization, and SQL changes. Concrete store indexes also surface in booking logic (`app/store.py:237`).
+  - errors — Problem details are centralized. A daily repeat ending at the maximum accepted date can raise an uncaught OverflowError (`app/domain/recurrence.py:103`).
+  - naming — Booking, Occurrence, cancelled_dates, and start_local distinguish domain concepts and time representations.
+  - testability — Time and recurrence helpers are pure, and each app can select its database path. The store constructs its own clock, which tests can override (`app/store.py:51`).
+
+  Scope — The design's change log supplies the later requirements used for code scoring.
+  Verification — Source review and direct time/recurrence checks. The pytest suite could not run because dependencies were unavailable and package index DNS failed.

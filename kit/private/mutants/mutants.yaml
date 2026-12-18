@@ -1,0 +1,132 @@
+# Deliberately broken copies of the reference. `fg validate` applies each (one exact replacement)
+# and requires at least one hidden test to fail. `stage` is the FG_CRS the mutant is run with.
+
+- name: inclusive_end_overlap
+  file: refapp/models.py
+  old: "return self.start < other.end and other.start < self.end"
+  new: "return self.start <= other.end and other.start <= self.end"
+
+- name: recurrence_in_real_days
+  file: refapp/service.py
+  old: "start = timeutil.to_instant(datetime.combine(day, booking.start.time()), tz)"
+  new: "start = timeutil.to_instant(booking.start, tz) + (day - booking.start.date())"
+
+- name: conflicts_first_occurrence_only
+  file: refapp/service.py
+  old: "for new in occs for old in existing"
+  new: "for new in occs[:1] for old in existing"
+
+- name: no_lock_on_insert
+  file: refapp/service.py
+  old: "        with self._lock:\n            planned = [self._plan(room_id, req) for room_id in room_ids]\n            clashes = [c for booking, occs in planned for c in self._conflicts(booking, occs)]\n            if clashes:\n                raise ApiError(409, \"conflict\", \"the booking overlaps existing bookings\",\n                               conflicts=self._conflict_json(clashes, room_ids, group=group))\n            for booking, _ in planned:\n                self.store.save_booking(booking)"
+  new: "        if True:\n            planned = [self._plan(room_id, req) for room_id in room_ids]\n            clashes = [c for booking, occs in planned for c in self._conflicts(booking, occs)]\n            if clashes:\n                raise ApiError(409, \"conflict\", \"the booking overlaps existing bookings\",\n                               conflicts=self._conflict_json(clashes, room_ids, group=group))\n            __import__('time').sleep(0.02)  # realistic write latency between check and insert\n            for booking, _ in planned:\n                self.store.save_booking(booking)"
+
+- name: until_exclusive
+  file: refapp/recurrence.py
+  old: "while d <= until:"
+  new: "while d < until:"
+
+- name: schedule_to_inclusive
+  file: refapp/service.py
+  old: "if frm <= o.date < to]"
+  new: "if frm <= o.date <= to]"
+
+- name: capacity_off_by_one
+  file: refapp/service.py
+  old: "if req.attendees > room.capacity:"
+  new: "if req.attendees >= room.capacity:"
+
+- name: duration_step_not_checked
+  file: refapp/service.py
+  old: "if start.minute % self.settings.step or req.duration_minutes % self.settings.step:"
+  new: "if start.minute % self.settings.step:"
+
+- name: cancel_occurrence_removes_series
+  file: refapp/service.py
+  old: "booking.cancelled.add(day)\n            self.store.save_booking(booking)"
+  new: "self.store.remove_booking(booking.id)"
+
+- name: repeated_time_means_second
+  file: refapp/timeutil.py
+  old: "aware = local.replace(tzinfo=tz, fold=0)"
+  new: "aware = local.replace(tzinfo=tz, fold=1)"
+
+- name: starting_now_rejected
+  file: refapp/service.py
+  old: "if occs[0].start < self.clock.now():"
+  new: "if occs[0].start <= self.clock.now():"
+
+- name: schedule_date_in_utc
+  file: refapp/main.py
+  old: '"date": o.date.isoformat(),'
+  new: '"date": o.start.date().isoformat(),'
+
+- name: duration_in_wall_clock
+  file: refapp/service.py
+  old: "out.append(Occurrence(booking.id, booking.title, day, start, start + length))"
+  new: "out.append(Occurrence(booking.id, booking.title, day, start, timeutil.to_instant(datetime.combine(day, booking.start.time()) + length, tz) or start + length))"
+
+- name: organizer_not_checked
+  file: refapp/service.py
+  old: "if user != booking.organizer:"
+  new: "if False:"
+
+- name: cr1_old_maximum_kept
+  stage: CR1
+  file: refapp/config.py
+  old: "return Settings(10, 10, 180, crs)"
+  new: "return Settings(10, 10, 240, crs)"
+
+- name: cr2_cancellations_not_persisted
+  stage: CR1,CR2
+  file: refapp/sqlite_store.py
+  old: "json.dumps(sorted(d.isoformat() for d in b.cancelled))"
+  new: "json.dumps([])"
+
+- name: cr3_last_week_off_by_one
+  stage: CR1,CR2,CR3
+  file: refapp/recurrence.py
+  old: "return date(year, month, days[-1])"
+  new: "return date(year, month, days[-2])"
+
+- name: cr4_wrong_content_type
+  stage: CR1,CR2,CR3,CR4
+  file: refapp/errors.py
+  old: 'media_type="application/problem+json"'
+  new: 'media_type="application/json"'
+
+- name: cr5_conflicts_first_room_only
+  stage: CR1,CR2,CR3,CR4,CR5
+  file: refapp/service.py
+  old: "for booking, occs in planned for c in"
+  new: "for booking, occs in planned[:1] for c in"
+
+- name: cr1_coerces_string_duration
+  stage: CR1
+  file: refapp/main.py
+  old: "duration_minutes: int = Field(strict=True)"
+  new: "duration_minutes: int"
+
+- name: cr2_room_removal_lost
+  stage: CR1,CR2
+  file: refapp/sqlite_store.py
+  old: "DELETE FROM rooms WHERE id = ?"
+  new: "DELETE FROM rooms WHERE id = ? AND 0"
+
+- name: cr3_boolean_week
+  stage: CR1,CR2,CR3
+  file: refapp/recurrence.py
+  old: "or isinstance(week, bool):"
+  new: ":"
+
+- name: cr4_bad_monthly_problem
+  stage: CR1,CR2,CR3,CR4
+  file: refapp/errors.py
+  old: '"detail": err.message'
+  new: '"detail": "" if err.code == "invalid_repeat" else err.message'
+
+- name: cr5_single_room_missing_id
+  stage: CR1,CR2,CR3,CR4,CR5
+  file: refapp/service.py
+  old: "room_ids, group=group)"
+  new: "room_ids, group=len(room_ids) > 1)"

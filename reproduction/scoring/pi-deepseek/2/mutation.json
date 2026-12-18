@@ -1,0 +1,54 @@
+{
+  "killed": 71,
+  "survived": 9,
+  "total": 80,
+  "score": 88.8,
+  "reason": null,
+  "survivors": [
+    {
+      "where": "app/domain/dates.py:parse_strict_date",
+      "line": 13,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/repositories/memory.py:__init__",
+      "line": 23,
+      "kind": "number"
+    },
+    {
+      "where": "app/domain/recurrence.py:validate_repeat",
+      "line": 66,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/schemas/requests.py:parse_booking_request",
+      "line": 67,
+      "kind": "number"
+    },
+    {
+      "where": "app/domain/clock.py:set",
+      "line": 18,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/main.py:http_error_handler",
+      "line": 41,
+      "kind": "number"
+    },
+    {
+      "where": "app/main.py:http_error_handler",
+      "line": 46,
+      "kind": "number"
+    },
+    {
+      "where": "app/schemas/requests.py:parse_booking_request",
+      "line": 72,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/services/bookings.py:_find_conflicts",
+      "line": 130,
+      "kind": "number"
+    }
+  ]
+}

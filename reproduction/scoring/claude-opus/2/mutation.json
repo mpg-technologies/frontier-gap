@@ -1,0 +1,44 @@
+{
+  "killed": 68,
+  "survived": 7,
+  "total": 75,
+  "score": 90.7,
+  "reason": null,
+  "survivors": [
+    {
+      "where": "app/api/errors.py:_describe_validation",
+      "line": 20,
+      "kind": "compare"
+    },
+    {
+      "where": "app/api/errors.py:_describe_validation",
+      "line": 22,
+      "kind": "compare"
+    },
+    {
+      "where": "app/storage/memory.py:reset",
+      "line": 21,
+      "kind": "number"
+    },
+    {
+      "where": "app/storage/calendar.py:remove",
+      "line": 27,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/storage/memory.py:reset",
+      "line": 22,
+      "kind": "number"
+    },
+    {
+      "where": "app/domain/recurrence.py:_parse_weekdays",
+      "line": 49,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/storage/calendar.py:remove",
+      "line": 27,
+      "kind": "compare"
+    }
+  ]
+}

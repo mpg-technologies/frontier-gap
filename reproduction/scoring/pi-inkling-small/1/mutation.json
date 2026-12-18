@@ -1,0 +1,169 @@
+{
+  "killed": 48,
+  "survived": 32,
+  "total": 80,
+  "score": 60.0,
+  "reason": null,
+  "survivors": [
+    {
+      "where": "app/clock.py:now",
+      "line": 18,
+      "kind": "compare"
+    },
+    {
+      "where": "app/errors.py:over_capacity",
+      "line": 65,
+      "kind": "number"
+    },
+    {
+      "where": "app/main.py:unhandled_error_handler",
+      "line": 20,
+      "kind": "number"
+    },
+    {
+      "where": "app/recurrence.py:validate_repeat",
+      "line": 48,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/service.py:create_room",
+      "line": 113,
+      "kind": "compare"
+    },
+    {
+      "where": "app/service.py:create_room",
+      "line": 113,
+      "kind": "number"
+    },
+    {
+      "where": "app/service.py:create_booking",
+      "line": 199,
+      "kind": "compare"
+    },
+    {
+      "where": "app/service.py:create_booking",
+      "line": 248,
+      "kind": "compare"
+    },
+    {
+      "where": "app/service.py:delete_room",
+      "line": 150,
+      "kind": "compare"
+    },
+    {
+      "where": "app/service.py:get_schedule",
+      "line": 358,
+      "kind": "number"
+    },
+    {
+      "where": "app/store.py:reset",
+      "line": 74,
+      "kind": "number"
+    },
+    {
+      "where": "app/timeutils.py:resolve_local",
+      "line": 72,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/errors.py:too_short",
+      "line": 45,
+      "kind": "number"
+    },
+    {
+      "where": "app/recurrence.py:expand_dates",
+      "line": 70,
+      "kind": "compare"
+    },
+    {
+      "where": "app/service.py:get_schedule",
+      "line": 335,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/service.py:create_booking",
+      "line": 201,
+      "kind": "compare"
+    },
+    {
+      "where": "app/service.py:create_booking",
+      "line": 252,
+      "kind": "compare"
+    },
+    {
+      "where": "app/service.py:booking_json",
+      "line": 76,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/service.py:create_booking",
+      "line": 265,
+      "kind": "number"
+    },
+    {
+      "where": "app/timeutils.py:load_zone",
+      "line": 36,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/timeutils.py:is_valid_zone_name",
+      "line": 47,
+      "kind": "bool"
+    },
+    {
+      "where": "app/errors.py:invalid_step",
+      "line": 53,
+      "kind": "number"
+    },
+    {
+      "where": "app/recurrence.py:validate_repeat",
+      "line": 36,
+      "kind": "compare"
+    },
+    {
+      "where": "app/service.py:get_schedule",
+      "line": 339,
+      "kind": "compare"
+    },
+    {
+      "where": "app/service.py:create_booking",
+      "line": 174,
+      "kind": "number"
+    },
+    {
+      "where": "app/store.py:__init__",
+      "line": 18,
+      "kind": "number"
+    },
+    {
+      "where": "app/timeutils.py:is_valid_zone_name",
+      "line": 49,
+      "kind": "bool"
+    },
+    {
+      "where": "app/errors.py:invalid_repeat",
+      "line": 57,
+      "kind": "number"
+    },
+    {
+      "where": "app/recurrence.py:validate_repeat",
+      "line": 38,
+      "kind": "compare"
+    },
+    {
+      "where": "app/service.py:booking_json",
+      "line": 75,
+      "kind": "compare"
+    },
+    {
+      "where": "app/service.py:get_schedule",
+      "line": 355,
+      "kind": "compare"
+    },
+    {
+      "where": "app/timeutils.py:resolve_local",
+      "line": 68,
+      "kind": "boolop"
+    }
+  ]
+}

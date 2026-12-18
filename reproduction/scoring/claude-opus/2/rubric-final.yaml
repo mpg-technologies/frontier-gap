@@ -1,0 +1,34 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 5
+  boundaries: 4
+  time_model: 5
+  consistency: 5
+  change_points: 4
+  testing: 4
+code:
+  dry: 4
+  srp: 4
+  kiss: 4
+  yagni: 4
+  extensibility: 3
+  errors: 4
+  naming: 4
+  testability: 5
+notes: |
+  Design decisions — Separates product-owner answers from designer choices and records the reasons for the open decisions.
+  Design boundaries — Defines module responsibilities and dependency direction. Domain errors still own HTTP status codes.
+  Design time_model — Expands in room-local dates, resolves starts to UTC, rejects gaps, chooses the first fold, and converts back for display.
+  Design consistency — Identifies the check-then-insert race and holds a process-wide lock through the write. SQLite commits group bookings in one transaction.
+  Design change_points — Locates booking rules and persistence. The claim that recurrence changes stay in two modules conflicts with the documented monthly schema and serializer changes.
+  Design testing — Distinguishes unit boundaries from end-to-end DST and atomicity checks. The test plan omits concurrent requests.
+  Code dry — Single and group booking schemas repeat the same field constraints (app/api/schemas.py:66).
+  Code srp — Domain exceptions carry HTTP status codes (app/domain/errors.py:11).
+  Code kiss — Repeat parsing expands the full series to check whether it is empty, then the booking service expands it again (app/domain/recurrence.py:46).
+  Code yagni — The store persists an audit-only creator field with no contract operation that uses it (app/domain/models.py:67).
+  Code extensibility — A repeat kind with new fields touches the parser, model, response serializer and SQLite schema. Services also reach into the concrete store's calendars (app/services/bookings.py:146).
+  Code errors — Expected errors share one problem-details renderer. A schedule beginning on 0001-01-01 raises an uncaught OverflowError (app/services/schedule.py:36).
+  Code naming — The memory module name obscures that its Store always writes through to SQLite (app/storage/memory.py:19).
+  Code testability — Rules and time conversion can be exercised directly, and services accept injected clocks and stores.
+  Verification — Service-level booking and schedule checks ran. Pytest was unavailable in the active Python environment.

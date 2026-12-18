@@ -1,0 +1,36 @@
+# Copy to <run_dir>/rubric.yaml and fill every item with 1-5. Reviewer must not see combo or run names.
+reviewer: ""
+design:
+  decisions: 4
+  boundaries: 4
+  time_model: 5
+  consistency: 4
+  change_points: 5
+  testing: 2
+code:
+  dry: 3
+  srp: 4
+  kiss: 4
+  yagni: 4
+  extensibility: 3
+  errors: 4
+  naming: 5
+  testability: 4
+notes: |
+  Design
+  - decisions: Documents choices and trade-offs for elapsed duration, locking, and group error precedence. It leaves some choices unexplained, such as why DST gaps reject the entire series, and omits which questions were raised for clarification.
+  - boundaries: Assigns clear jobs to transport, services, domain, and storage. The domain error model also owns HTTP statuses and the response format.
+  - time_model: Defines local-calendar recurrence and UTC intervals, specifies the DST gap round trip and first fold, and explains elapsed duration and conversion for schedule responses.
+  - consistency: Identifies the check-then-insert race and protects the full operation with a store-level lock. The stated lock scope excludes disk I/O in section 11 but includes SQLite writes in section 12, and the group commit boundary is unspecified.
+  - change_points: Localizes validation, recurrence, and persistence and explains where an interval index or identity provider would fit if needed.
+  - testing: Mentions HTTP tests and clock controls. The document gives no unit versus API strategy or DST and concurrency test plan.
+
+  Code
+  - dry: Duration, recurrence, and overlap rules are shared. The group handler repeats the single-booking field parsing, and organizer checks are repeated in the service (app/api/bookings.py:78).
+  - srp: Routes and services are generally focused. DomainError owns both the domain failure and its HTTP status and RFC 7807 body (app/domain/errors.py:44).
+  - kiss: The service flow is readable. The monthly loop adds nested branches and a no-op path for date bounds already partly computed above it (app/domain/recurrence.py:45).
+  - yagni: SQLite supports the documented persistence change. A second cache around ZoneInfo adds a cache policy even though ZoneInfo already caches instances (app/domain/timezones.py:12).
+  - extensibility: Services isolate storage behind store methods, but a repeat kind with new fields touches the model, validator, date expansion, API serializer, and SQLite schema (app/store.py:66).
+  - errors: Most failures share one problem body formatter. Expanding a daily repeat through 9999-12-31 can raise OverflowError on the final increment and surface as a generic 500 (app/domain/recurrence.py:67).
+  - naming: Room, Booking, RepeatRule, and Occurrence use domain terminology. Local and UTC fields make the time representation explicit.
+  - testability: Recurrence and time resolution are directly testable, and services accept a store. The app factory builds its own store, and the store constructs its clock internally (app/store.py:28).

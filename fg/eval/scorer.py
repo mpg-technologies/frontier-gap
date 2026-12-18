@@ -34,9 +34,6 @@ def scorer_image(containerfile: Path = CONTAINERFILE, lockfile: Path = LOCKFILE,
     return f"localhost/fg-scorer:{fg.__version__}-{h.hexdigest()[:12]}"
 
 
-SCORER_IMAGE = scorer_image()
-
-
 def _podman(connection: str | None) -> list[str]:
     return ["podman", *(["--connection", connection] if connection else [])]
 

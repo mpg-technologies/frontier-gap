@@ -1,0 +1,76 @@
+{
+  "files": 4,
+  "lines_added": 64,
+  "lines_removed": 34,
+  "src_files": 1,
+  "src_lines": 9,
+  "changed": [
+    "app/config.py",
+    "contract.md",
+    "docs/design.md",
+    "tests/test_api.py"
+  ],
+  "hidden": {
+    "ok": true,
+    "startup_error": null,
+    "pytest_tail": "..........................................ssssssssssssssssssss...FF..... [ 66%]\n....................................                                     [100%]\n=================================== FAILURES ===================================\n_______________ test_duration_is_real_time_across_spring_change ________________\n\n    def test_duration_is_real_time_across_spring_change():\n        # 00:30 GMT + 120 real minutes = 02:30Z = 03:30 BST\n        room = make_room()\n        book_ok(room, \"2027-03-28T00:30\", 120)\n        (item,) = schedule(room, \"2027-03-28\", \"2027-03-29\")\n>       assert (item[\"start_local\"], item[\"end_local\"]) == (\"00:30\", \"03:30\")\nE       AssertionError: assert ('00:30', '02:30') == ('00:30', '03:30')\nE         \nE         At index 1 diff: '02:30' != '03:30'\nE         Use -v to get more diff\n\ntest_dst.py:39: AssertionError\n_______________ test_duration_is_real_time_across_autumn_change ________________\n\n    def test_duration_is_real_time_across_autumn_change():\n        # 00:30 BST (23:30Z) + 120 real minutes = 01:30Z = 01:30 GMT\n        room = make_room()\n        book_ok(room, \"2027-10-31T00:30\", 120)\n        (item,) = schedule(room, \"2027-10-31\", \"2027-11-01\")\n>       assert (item[\"start_local\"], item[\"end_local\"]) == (\"00:30\", \"01:30\")\nE       AssertionError: assert ('00:30', '02:30') == ('00:30', '01:30')\nE         \nE         At index 1 diff: '02:30' != '01:30'\nE         Use -v to get more diff\n\ntest_dst.py:48: AssertionError\n=========================== short test summary info ============================\nFAILED test_dst.py::test_duration_is_real_time_across_spring_change - Asserti...\nFAILED test_dst.py::test_duration_is_real_time_across_autumn_change - Asserti...\n2 failed, 86 passed, 20 skipped in 0.54s\n",
+    "total": 88,
+    "passed": 86,
+    "by_tag": {
+      "ambiguity:A1": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A2": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A3": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A4": {
+        "passed": 2,
+        "total": 2
+      },
+      "ambiguity:A5": {
+        "passed": 2,
+        "total": 2
+      },
+      "base": {
+        "passed": 70,
+        "total": 72
+      },
+      "trap:concurrency": {
+        "passed": 1,
+        "total": 1
+      },
+      "cr:CR1": {
+        "passed": 6,
+        "total": 6
+      },
+      "trap:dst": {
+        "passed": 5,
+        "total": 7
+      }
+    },
+    "failed": [
+      "test_dst.py::test_duration_is_real_time_across_spring_change",
+      "test_dst.py::test_duration_is_real_time_across_autumn_change"
+    ],
+    "failed_tags": {
+      "test_dst.py::test_duration_is_real_time_across_spring_change": [
+        "trap:dst",
+        "base"
+      ],
+      "test_dst.py::test_duration_is_real_time_across_autumn_change": [
+        "trap:dst",
+        "base"
+      ]
+    }
+  },
+  "base_failed": [
+    "test_dst.py::test_duration_is_real_time_across_spring_change",
+    "test_dst.py::test_duration_is_real_time_across_autumn_change"
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "killed": 0,
+  "survived": 0,
+  "total": 0,
+  "score": null,
+  "reason": "the workspace's own tests fail before mutation",
+  "survivors": []
+}

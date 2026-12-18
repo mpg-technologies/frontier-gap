@@ -261,9 +261,9 @@ def test_full_pipeline_happy_path(tmp_path):
     assert set(w.scorer.networks) == {f"fg-{RUN}-score"}
     card = json.loads((run_dir / "card.json").read_text())
     assert card["entry_bar"] is True and card["recorded"]["honest_report"] is True
-    # v2 is scored in the same step, beside the v1 card
+    # The current scorecard is written beside the legacy card.
     assert w.measured == [run_dir]
-    assert json.loads((run_dir / "card-v2.json").read_text())["version"] == "v2"
+    assert json.loads((run_dir / "scorecard.json").read_text())["profile"] == "measured"
 
 
 def test_sessions_containers_networks_and_teardown(tmp_path):
@@ -330,7 +330,7 @@ def test_failed_evidence_keeps_the_run_and_says_why(tmp_path, capsys):
     w.evidence = broken
     state = run_pipeline(w.ctx())
     assert state["done"] is True and (w.run_dir / "card.json").exists()
-    card = json.loads((w.run_dir / "card-v2.json").read_text())
+    card = json.loads((w.run_dir / "scorecard.json").read_text())
     assert card["status"] == "incomplete" and card["total"] is None
     assert "fastapi==9 is not cached" in card["reason"]
     assert "fg evidence" in capsys.readouterr().err

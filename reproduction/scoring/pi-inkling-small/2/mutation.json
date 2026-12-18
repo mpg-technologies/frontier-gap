@@ -1,0 +1,119 @@
+{
+  "killed": 58,
+  "survived": 22,
+  "total": 80,
+  "score": 72.5,
+  "reason": null,
+  "survivors": [
+    {
+      "where": "app/recurrence.py:parse_repeat",
+      "line": 111,
+      "kind": "number"
+    },
+    {
+      "where": "app/recurrence.py:parse_repeat",
+      "line": 141,
+      "kind": "number"
+    },
+    {
+      "where": "app/recurrence.py:occurrence_dates",
+      "line": 153,
+      "kind": "number"
+    },
+    {
+      "where": "app/service.py:delete_room",
+      "line": 67,
+      "kind": "compare"
+    },
+    {
+      "where": "app/service.py:create_booking",
+      "line": 135,
+      "kind": "number"
+    },
+    {
+      "where": "app/recurrence.py:parse_repeat",
+      "line": 113,
+      "kind": "compare"
+    },
+    {
+      "where": "app/recurrence.py:parse_repeat",
+      "line": 114,
+      "kind": "number"
+    },
+    {
+      "where": "app/service.py:_validate_booking_payload",
+      "line": 94,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/service.py:_validate_booking_payload",
+      "line": 91,
+      "kind": "compare"
+    },
+    {
+      "where": "app/main.py:test_clock",
+      "line": 91,
+      "kind": "boolop"
+    },
+    {
+      "where": "app/recurrence.py:parse_repeat",
+      "line": 115,
+      "kind": "compare"
+    },
+    {
+      "where": "app/recurrence.py:parse_repeat",
+      "line": 130,
+      "kind": "number"
+    },
+    {
+      "where": "app/recurrence.py:occurrence_dates",
+      "line": 157,
+      "kind": "number"
+    },
+    {
+      "where": "app/service.py:create_booking",
+      "line": 126,
+      "kind": "compare"
+    },
+    {
+      "where": "app/service.py:create_booking",
+      "line": 151,
+      "kind": "compare"
+    },
+    {
+      "where": "app/service.py:_validate_booking_payload",
+      "line": 91,
+      "kind": "number"
+    },
+    {
+      "where": "app/service.py:create_booking",
+      "line": 127,
+      "kind": "number"
+    },
+    {
+      "where": "app/recurrence.py:parse_repeat",
+      "line": 103,
+      "kind": "number"
+    },
+    {
+      "where": "app/recurrence.py:parse_repeat",
+      "line": 124,
+      "kind": "number"
+    },
+    {
+      "where": "app/service.py:create_booking",
+      "line": 128,
+      "kind": "compare"
+    },
+    {
+      "where": "app/service.py:create_booking",
+      "line": 133,
+      "kind": "number"
+    },
+    {
+      "where": "app/store.py:__init__",
+      "line": 50,
+      "kind": "number"
+    }
+  ]
+}

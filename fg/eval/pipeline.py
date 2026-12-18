@@ -55,7 +55,7 @@ class RunContext:
     cfg: KitConfig
     containers: Containers
     score_fn: Callable = run_fg
-    evidence_fn: Callable = collect  # test evidence for the v2 card
+    evidence_fn: Callable = collect  # test evidence for the scorecard
     now: Callable[[], float] = time.time
     state: dict = field(init=False)
     _harness: Harness | None = field(init=False, default=None)

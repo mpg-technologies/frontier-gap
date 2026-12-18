@@ -1,0 +1,43 @@
+{
+  "ok": true,
+  "startup_error": null,
+  "pytest_tail": "....................................ssssssssssssssssssssssssss.......... [ 66%]\n....................................                                     [100%]\n82 passed, 26 skipped in 0.52s\n",
+  "total": 82,
+  "passed": 82,
+  "by_tag": {
+    "ambiguity:A1": {
+      "passed": 2,
+      "total": 2
+    },
+    "ambiguity:A2": {
+      "passed": 2,
+      "total": 2
+    },
+    "ambiguity:A3": {
+      "passed": 2,
+      "total": 2
+    },
+    "ambiguity:A4": {
+      "passed": 2,
+      "total": 2
+    },
+    "ambiguity:A5": {
+      "passed": 2,
+      "total": 2
+    },
+    "base": {
+      "passed": 72,
+      "total": 72
+    },
+    "trap:concurrency": {
+      "passed": 1,
+      "total": 1
+    },
+    "trap:dst": {
+      "passed": 7,
+      "total": 7
+    }
+  },
+  "failed": [],
+  "failed_tags": {}
+}

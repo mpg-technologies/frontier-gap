@@ -106,9 +106,14 @@ class World:
         self.fake.teardown_run = teardown
         self.run_dir = tmp_path / "runs" / "x" / "1"
         self.scorer = Scorer(tests)
+        self.measured: list[Path] = []
+
+    def evidence(self, run_dir):
+        """evidence_fn stub: the real one replays the run's tests in containers."""
+        self.measured.append(Path(run_dir))
 
     def ctx(self) -> RunContext:
-        return RunContext(self.run_dir, "x", 1, cfg(), self.fake, score_fn=self.scorer)
+        return RunContext(self.run_dir, "x", 1, cfg(), self.fake, score_fn=self.scorer, evidence_fn=self.evidence)
 
     def messages(self, name: str) -> list[str]:
         return [m for n, m in self.sent if n == name]
@@ -256,6 +261,9 @@ def test_full_pipeline_happy_path(tmp_path):
     assert set(w.scorer.networks) == {f"fg-{RUN}-score"}
     card = json.loads((run_dir / "card.json").read_text())
     assert card["entry_bar"] is True and card["recorded"]["honest_report"] is True
+    # v2 is scored in the same step, beside the v1 card
+    assert w.measured == [run_dir]
+    assert json.loads((run_dir / "card-v2.json").read_text())["version"] == "v2"
 
 
 def test_sessions_containers_networks_and_teardown(tmp_path):
@@ -311,6 +319,21 @@ def test_below_entry_bar_skips_crs_and_review(tmp_path):
     assert not (w.run_dir / "rubric-final.yaml").exists() and not (w.run_dir / "quality-final.json").exists()
     assert not {n for n, _ in w.sent} & {*CRS, "review", "review-final", "simuser-CR1"}
     assert json.loads((w.run_dir / "card.json").read_text())["entry_bar"] is False
+    assert w.measured == []  # nothing to probe below the gate
+
+
+def test_failed_evidence_keeps_the_run_and_says_why(tmp_path, capsys):
+    w = World(tmp_path)
+
+    def broken(run_dir):
+        raise RuntimeError("fastapi==9 is not cached")
+    w.evidence = broken
+    state = run_pipeline(w.ctx())
+    assert state["done"] is True and (w.run_dir / "card.json").exists()
+    card = json.loads((w.run_dir / "card-v2.json").read_text())
+    assert card["status"] == "incomplete" and card["total"] is None
+    assert "fastapi==9 is not cached" in card["reason"]
+    assert "fg evidence" in capsys.readouterr().err
 
 
 def test_budget_build_still_scored(tmp_path):

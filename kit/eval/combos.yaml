@@ -8,6 +8,10 @@ defaults: {max_minutes: 90, max_cost_usd: 15}   # the build session
 combos:
   claude-opus:   {harness: claude-code, model: anthropic/claude-opus-5.5, provider: anthropic}
   pi-deepseek:   {harness: pi,          model: deepseek/deepseek-v4.1-flash-1017, provider: deepinfra/fp8}
+  pi-deepseek-1214: {harness: pi,       model: deepseek/deepseek-v4.1-flash-1214, provider: deepinfra/fp8}
+  pi-inkling-small: {harness: pi,       model: thinkingmachines/inkling-2-small, provider: deepinfra/fp4}
+  pi-qwen4-35b: {harness: pi,           model: qwen/qwen4-35b-a3b, provider: deepinfra/fp4}
+  pi-qwen4-35b-morph: {harness: pi,     model: qwen/qwen4-35b-a3b, provider: morph/fp8}
 # The design session runs on each combo's own harness and model; only its budget is set here.
 design: {max_minutes: 30, max_cost_usd: 5}
 # The maintainer (the 5 CRs) is each combo's own harness and model, so a whole run is one model's work;

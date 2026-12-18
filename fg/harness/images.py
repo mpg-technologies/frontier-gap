@@ -11,8 +11,15 @@ from fg.eval import scorer
 IMAGES: dict[str, Path] = {name: fg.KIT / "containers" / name for name in ("agent", "keyproxy", "egress")}
 
 
+# Test-evidence probes for v2 scoring. A fixed tag, built on top of the scorer image.
+EVIDENCE_IMAGE = "localhost/fg-evidence:1"
+EVIDENCE_DIR = fg.KIT / "containers" / "evidence"
+
+
 def image_tag(name: str) -> str:
     """Tag = version + hash of every file in the image dir (relative path and bytes), so a stale image never matches."""
+    if name == "evidence":
+        return EVIDENCE_IMAGE
     root = IMAGES[name]
     h = hashlib.sha256()
     for path in sorted(p for p in root.rglob("*") if p.is_file()):
@@ -22,6 +29,9 @@ def image_tag(name: str) -> str:
 
 
 def build_argv(name: str, connection: str | None) -> list[str]:
+    if name == "evidence":
+        return [*scorer._podman(connection), "build", "--build-arg", f"SCORER={scorer.scorer_image()}",
+                "-t", EVIDENCE_IMAGE, "-f", str(EVIDENCE_DIR / "Containerfile"), str(EVIDENCE_DIR)]
     return [*scorer._podman(connection), "build", "-t", image_tag(name), "-f", str(IMAGES[name] / "Containerfile"),
             str(IMAGES[name])]
 
@@ -35,4 +45,6 @@ def missing_images(connection: str | None, runner=subprocess.run) -> list[str]:
     missing = [n for n in IMAGES if not image_exists(n, connection, runner)]
     if not scorer.image_exists(connection, runner):
         missing.append("scorer")
+    if not image_exists("evidence", connection, runner):  # after scorer: it is built on it
+        missing.append("evidence")
     return missing

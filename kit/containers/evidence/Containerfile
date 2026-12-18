@@ -1,0 +1,9 @@
+ARG SCORER
+FROM ${SCORER}
+# Cache wheels for the archived submissions. Only this build has network access.
+RUN uv venv /tmp/prep && uv pip install --only-binary :all: --python /tmp/prep/bin/python \
+    fastapi==0.168.1 starlette==1.10.0 pydantic==2.14.4 tzdata==2026.6 uvicorn==0.58.0 \
+    pytest==9.2.0 httpx==0.29.0 httpx2 && \
+    uv pip install --only-binary :all: --python /tmp/prep/bin/python 'pytest>=8,<9' && \
+    uv pip install --only-binary :all: --python /tmp/prep/bin/python fastapi==0.168.3 httpx2==2.18.1
+ENV UV_OFFLINE=1 UV_NO_BUILD=1

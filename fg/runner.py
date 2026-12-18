@@ -29,7 +29,7 @@ def free_port() -> int:
 
 # Agent code is untrusted: it gets only these variables from the operator's environment, never keys or tokens.
 PASSTHROUGH = ("HOME", "USER", "LANG", "LC_ALL", "TMPDIR", "TZ", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
-               "http_proxy", "https_proxy", "no_proxy", "SSL_CERT_FILE", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR")
+               "http_proxy", "https_proxy", "no_proxy", "SSL_CERT_FILE", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "UV_OFFLINE", "UV_NO_BUILD")
 
 
 def safe_env(extra: dict | None = None) -> dict:
@@ -72,6 +72,26 @@ def stop_app(proc: subprocess.Popen) -> None:
         pass
 
 
+def _only_zombies(pid: int) -> bool:
+    """On Linux a stopped service can remain visible until its parent reaps it."""
+    proc = Path("/proc")
+    if not (proc / "self/stat").exists():
+        return False
+    found = False
+    for stat in proc.glob("[0-9]*/stat"):
+        try:
+            state, _, group = stat.read_text().rsplit(")", 1)[1].split()[:3]
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, IndexError):
+            return False
+        if group == str(pid):
+            if state != "Z":
+                return False
+            found = True
+    return found
+
+
 def stop_app_pid(pid: int) -> None:
     """Stop a process group started by start_app (its leader's pid is the group id): TERM, then KILL."""
     for sig in (signal.SIGTERM, signal.SIGKILL):
@@ -82,6 +102,8 @@ def stop_app_pid(pid: int) -> None:
         for _ in range(50):
             try:
                 os.killpg(pid, 0)
+                if _only_zombies(pid):
+                    return
             except (ProcessLookupError, PermissionError):  # gone, or only an unreaped zombie leader is left
                 return
             time.sleep(0.1)
@@ -155,6 +177,8 @@ def _run_hidden_tests(app_dir: Path, crs: list[str] | None, tests_dir: Path, tim
                             "--rootdir", str(tests_dir), str(tests_dir)],
                            env=test_env, cwd=tests_dir, timeout=timeout_s, capture_output=True, text=True)
             result["pytest_tail"] = (run.stdout + run.stderr)[-3000:]
+            if run.returncode not in (0, 1):
+                result["startup_error"] = f"hidden pytest exited {run.returncode}"
         except subprocess.TimeoutExpired:
             result["startup_error"] = f"hidden tests timed out after {timeout_s}s"
         data = json.loads(results.read_text()) if results.exists() else {}
@@ -183,6 +207,9 @@ def _kill_pidfile(pidfile: Path, known: int) -> None:
 
 def _summarise(data: dict, result: dict) -> None:
     for nodeid, entry in data.items():
+        if entry["outcome"] == "collected":
+            result["startup_error"] = "incomplete hidden test execution"
+            continue
         if entry["outcome"] == "skipped":
             continue
         ok = entry["outcome"] == "passed"

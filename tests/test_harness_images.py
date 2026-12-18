@@ -3,6 +3,8 @@ import shutil
 import subprocess
 
 import fg
+from fg import evidence
+from fg.eval import scorer
 from fg.harness import images
 
 
@@ -54,7 +56,7 @@ def test_missing_images_lists_unbuilt():
     def runner(argv, **kw):
         return subprocess.CompletedProcess(argv, 0 if argv[-1] in present else 1)
 
-    assert images.missing_images(None, runner) == ["keyproxy", "egress", "scorer"]
+    assert images.missing_images(None, runner) == ["keyproxy", "egress", "scorer", "evidence"]
 
 
 def _keyproxy_allows(path: str) -> bool:
@@ -78,3 +80,9 @@ def test_keyproxy_forwards_only_the_harness_endpoints():
               "/x/api/v1/key", "/api/v1/auth/keys"]
     assert [p for p in allowed if not _keyproxy_allows(p)] == []
     assert [p for p in denied if _keyproxy_allows(p)] == []
+
+
+def test_evidence_image_builds_on_the_scorer_image():
+    argv = images.build_argv("evidence", "box")
+    assert argv[:3] == ["podman", "--connection", "box"] and "build" in argv
+    assert f"SCORER={scorer.scorer_image()}" in argv and evidence.IMAGE in argv

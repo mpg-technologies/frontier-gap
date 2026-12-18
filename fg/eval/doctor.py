@@ -102,7 +102,7 @@ def _podman_check(connection: str | None, runner) -> Check:
 
 def _image_checks(connection: str | None, podman_ok: bool, runner) -> list[Check]:
     checks = []
-    for name in (*images.IMAGES, "scorer"):
+    for name in (*images.IMAGES, "scorer", "evidence"):
         label = f"image:{name}"
         if not podman_ok:
             checks.append(Check(label, False, "not checked: podman is not reachable", "fix the podman check first"))

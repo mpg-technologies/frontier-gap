@@ -1,0 +1,25 @@
+# Points out of 100. Static metrics, footprint anchors and rubric scales use v1.
+entry_bar: 0.90
+areas:
+  correctness: 20
+  requirements: 5
+  maintainer: 30
+  static_quality: 15
+  design_rubric: 10
+  code_rubric: 10
+  test_strength: 10
+maintenance:
+  change_correctness: 9
+  regression_avoidance: 7
+  quality_preservation: 6
+  maintenance_tests: 5
+  footprint: 3
+test_strength:
+  mutation: 4
+  common_faults: 4
+  regression_tests: 2
+# Expected counts for this edition of the private suite.
+base: 72
+topics: {A1: 2, A2: 2, A3: 2, A4: 2, A5: 2}
+changes: {CR1: 6, CR2: 4, CR3: 6, CR4: 4, CR5: 6}
+expanded_changes: {CR1: 9, CR2: 8, CR3: 9, CR4: 7, CR5: 12}

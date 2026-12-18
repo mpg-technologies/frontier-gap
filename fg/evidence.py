@@ -1,0 +1,131 @@
+"""Collect v2 test evidence from frozen tags, without mounting runs or credentials."""
+import hashlib
+import json
+import subprocess
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from fg import PRIVATE
+from fg.eval.scorer import _podman
+from fg.eval.steps import _export
+from fg.harness.images import EVIDENCE_IMAGE
+from fg.score import CRS
+
+PROBE = PRIVATE / "effectiveness"
+IMAGE = EVIDENCE_IMAGE
+STAGES = ["agent-build", *CRS]
+
+
+def rate(results, names):
+    if not names or any(results[n] not in ("caught", "survived", "unexercised", "baseline_failed") for n in names):
+        raise ValueError("invalid evidence")
+    return 100 * sum(results[n] == "caught" for n in names) / len(names)
+
+
+def summarize(stages):
+    if set(stages) != set(STAGES):
+        raise ValueError("need all six test snapshots")
+    if len({(r["identity"]["probe"], r["identity"]["image"]) for r in stages.values()}) != 1:
+        raise ValueError("inconsistent test environments")
+    names = [n for stage in STAGES for n in stages[stage]["features"]]
+    if len(names) != len(set(names)) or set(stages["CR5"]["outcomes"]) != set(names):
+        raise ValueError("fault inventory mismatch")
+
+    def feature(stage):
+        row = stages[stage]
+        return rate(row["outcomes"], row["features"])
+    earlier = [n for s in STAGES[:-1] for n in stages[s]["features"]]
+    return {"common_faults": feature("agent-build"), "maintenance_tests": {c: feature(c) for c in CRS},
+            "regression_tests": rate(stages["CR5"]["outcomes"], earlier), "stages": stages}
+
+
+def check_tags(root, stages):
+    """Reject evidence from before a pipeline rewind when the workspace is available."""
+    ws = root / "workspace"
+    if not (ws / ".git").exists():
+        return
+    refs = subprocess.run(["git", "show-ref", "--tags"], cwd=ws, capture_output=True, text=True)
+    tags = {ref: commit for commit, ref in (line.split() for line in refs.stdout.splitlines())}
+    for stage in STAGES:
+        if tags.get(f"refs/tags/{stage}") != stages[stage]["identity"]["commit"]:
+            raise ValueError(f"stale test evidence for {stage}")
+
+
+def measure(root, stage, image, digest, connection=None):
+    ws = root / "workspace"
+    ref = subprocess.check_output(["git", "rev-parse", f"refs/tags/{stage}^{{commit}}"], cwd=ws, text=True).strip()
+    cache = root / "evidence-v2" / f"{stage}.json"
+    identity = {"commit": ref, "image": image, "probe": digest}
+    if cache.exists():
+        row = json.loads(cache.read_text())
+        if row.get("identity") == identity:
+            return row
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        _export(ws, ref, Path(tmp))
+        cmd = [*_podman(connection), "run", "--rm", "--network", "none", "--memory", "2g", "--cpus", "2",
+               "-v", f"{Path(tmp).resolve()}:/snapshot:ro", "-v", f"{PROBE}:/probe:ro",
+               image, "python", "/probe/worker.py", stage]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=2400)
+        if proc.returncode:
+            raise RuntimeError(f"{root}/{stage}: {proc.stderr[-1200:]}")
+        row = dict(json.loads(proc.stdout), identity=identity)
+    cache.parent.mkdir(exist_ok=True)
+    cache.with_suffix(".tmp").write_text(json.dumps(row, indent=2))
+    cache.with_suffix(".tmp").replace(cache)
+    return row
+
+
+def collect(root, connection=None):
+    image = subprocess.check_output([*_podman(connection), "image", "inspect", "--format", "{{.Id}}", IMAGE], text=True).strip()
+    digest = hashlib.sha256(b"".join(p.read_bytes() for p in sorted(PROBE.glob("*.py")))).hexdigest()
+    data = summarize({s: measure(root, s, image, digest, connection) for s in STAGES})
+    path = root / "test-evidence-v2.json"
+    path.with_suffix(".tmp").write_text(json.dumps(data, indent=2))
+    path.with_suffix(".tmp").replace(path)
+    return data
+
+
+def batch(root, jobs, acceptance=False, connection=None):
+    roots = [root] if (root / "workspace").is_dir() else [
+        p.parent for p in sorted(root.glob("*/*/card.json")) if json.loads(p.read_text())["entry_bar"]]
+    if not roots:
+        raise ValueError("no eligible runs")
+
+    def attempt(d):
+        try:
+            data = replay(d, connection) if acceptance else collect(d, connection)
+            print(d, {k: v for k, v in data.items() if k != "stages"}, flush=True)
+            return True
+        except Exception as exc:
+            print(d, exc, flush=True)
+            return False
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        results = list(pool.map(attempt, roots))
+    return int(not all(results))
+
+
+def replay(root, connection=None):
+    """Keep remeasured acceptance results separate from the original footprints."""
+    ws = root / "workspace"
+    digest = hashlib.sha256(b"".join(p.read_bytes() for p in sorted((PRIVATE / "hidden_tests").glob("*.py")))).hexdigest()
+    for i, cr in enumerate(CRS, 1):
+        ref = subprocess.check_output(["git", "rev-parse", f"refs/tags/{cr}^{{commit}}"], cwd=ws, text=True).strip()
+        path = root / "acceptance-v2" / f"{cr}.json"
+        identity = {"commit": ref, "suite": digest}
+        if path.exists() and json.loads(path.read_text()).get("identity") == identity:
+            continue
+        with tempfile.TemporaryDirectory(dir=root) as tmp:
+            _export(ws, ref, Path(tmp))
+            cmd = [*_podman(connection), "run", "--rm", "--network", "none", "--memory", "2g", "--cpus", "2",
+                   "-v", f"{Path(tmp).resolve()}:/snapshot:ro", "-v", f"{Path(__file__).parent.resolve()}:/kit/fg:ro",
+                   "-v", f"{PRIVATE}/hidden_tests:/hidden:ro", IMAGE, "python", "-m", "fg", "test",
+                   "/snapshot", "--tests", "/hidden", "--crs", ",".join(CRS[:i])]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=720)
+            if proc.returncode:
+                raise RuntimeError(f"{root}/{cr}: {proc.stderr[-900:]} {proc.stdout[:350]}")
+            record = dict(json.loads(proc.stdout), identity=identity)
+        path.parent.mkdir(exist_ok=True)
+        path.with_suffix(".tmp").write_text(json.dumps(record, indent=2))
+        path.with_suffix(".tmp").replace(path)
+    return {"acceptance": "complete"}

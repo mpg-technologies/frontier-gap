@@ -9,6 +9,7 @@ from fg import cli
 from fg.eval import pipeline, scorer
 from fg.eval.config import load_config
 from fg.eval.doctor import doctor, format_checks
+from fg.eval.pipeline import run_pipeline
 from fg.harness import images
 from fg.harness.containers import PodmanUnavailable
 from tests.fake_containers import FakeContainers, claude_lines, codex_lines, pi_lines
@@ -65,6 +66,7 @@ SERVED = {"deepseek/deepseek-v4.1-flash-1017": ["deepinfra/fp8", "fireworks"],
           "qwen/qwen4-35b-a3b": ["deepinfra/fp4", "morph/fp8"],
           "anthropic/claude-opus-5.5": ["anthropic", "amazon-bedrock"],
           "anthropic/claude-sonnet-5.5": ["anthropic", "google-vertex/global"],
+          "meta/muse-glimmer-1.5": ["deepinfra/fp4", "inworld"],
           "openai/gpt-6.2-sol": ["openai", "azure"]}
 
 
@@ -79,7 +81,7 @@ def openrouter(monkeypatch):
 def run_doctor(tmp_path, env=ENV, containers=None, **kw):
     env_file = tmp_path / ".env"
     if env is not None:
-        env_file.write_text(env)
+        env_file.write_text(env + "\nFG_OLLAMA_BASE_URL=http://host.containers.internal:11434/v1\n")
     containers = containers or KeyContainers()
     kw.setdefault("runner", Podman())
     checks = doctor(load_config(), lambda: containers, env_file=env_file, runs_dir=tmp_path / "runs", **kw)
@@ -236,8 +238,18 @@ def test_doctor_deep_empty_answer_fails(tmp_path):
 def test_doctor_checks_each_provider_pin(tmp_path):
     _, checks = run_doctor(tmp_path)
     pins = {c.name: c for c in checks if c.name.startswith("provider:")}
-    assert set(pins) == {f"provider:{r.model}@{r.provider}" for r in load_config().all_roles()}
+    assert set(pins) == {f"provider:{r.model}@{r.provider}" for r in load_config().all_roles()
+                         if r.backend == "openrouter"}
     assert all(c.ok for c in pins.values())
+
+
+def test_doctor_checks_only_selected_combo_backend(tmp_path):
+    _, checks = run_doctor(tmp_path, combo="pi-glimmer-openrouter")
+    names = {c.name for c in checks}
+    assert "harness:pi-glimmer-openrouter" in names
+    assert "backend:ollama" not in names
+    assert "provider:meta/muse-glimmer-1.5@deepinfra/fp4" in names
+    assert "provider:openai/gpt-6.2-sol@openai" in names
 
 
 def test_doctor_fails_a_pin_the_provider_does_not_serve(tmp_path, openrouter):
@@ -287,7 +299,7 @@ def runs(tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline, "RUNS", tmp_path / "runs")
     monkeypatch.setattr(fg, "ROOT", tmp_path)
     (tmp_path / ".env").write_text(ENV)
-    monkeypatch.setattr(cli, "_containers", lambda: object())
+    monkeypatch.setattr(cli, "_containers", lambda cfg, combo: object())
     monkeypatch.setattr(subprocess, "run", Podman())  # every image exists
     monkeypatch.setattr(scorer, "image_exists", lambda connection, runner=None: True)
     calls = []
@@ -353,6 +365,39 @@ def test_run_resumes_unfinished_first(runs):
     seed(root, "claude-opus", 2, done=True)
     assert cli.main(["run", "--combo", "claude-opus", "--runs", "2"]) == 0
     assert [(c, n) for c, n, _ in calls] == [("claude-opus", 1), ("claude-opus", 3), ("claude-opus", 4)]
+
+
+def test_run_shows_stage_progress_separately_from_scorer_json(runs, monkeypatch, capsys):
+    root, _ = runs
+    run_dir = seed(root, "pi-deepseek-1214", 9, steps=("design",))
+    state = pipeline.load_state(run_dir)
+    state["steps"]["build"] = {"status": "running"}
+    pipeline.atomic_write(run_dir / "state.json", json.dumps(state))
+    prefix = "run pi-deepseek-1214/9"
+
+    def score_build(ctx):
+        progress = capsys.readouterr()
+        assert progress.err.splitlines()[:2] == [
+            f"{prefix} setting up containers",
+            f"{prefix} [2/11] build resuming",
+        ]
+        assert f"{prefix} [3/11] score-build starting" in progress.err
+        assert progress.out.strip() == prefix
+        print('{"total": 82, "passed": 80}')
+        ctx.state["not_scored"] = True
+
+    handlers = {step: lambda ctx: None for step in pipeline.STEPS}
+    handlers["score-build"] = score_build
+    monkeypatch.setattr(pipeline.steps, "STEP_FUNCS", handlers)
+    monkeypatch.setattr(pipeline, "run_pipeline", run_pipeline)
+    monkeypatch.setattr(cli, "_containers", lambda cfg, combo: KeyContainers())
+
+    assert cli.main(["run", "--combo", "pi-deepseek-1214", "--runs", "0"]) == 0
+    output = capsys.readouterr()
+    assert json.loads(output.out.splitlines()[0]) == {"total": 82, "passed": 80}
+    assert "[3/11] score-build finished (" in output.err
+    assert "[4/11] CR1 skipped" in output.err
+    assert "score-build" not in output.out
 
 
 def test_run_podman_unavailable_exits_1_resumable(runs, monkeypatch, capsys):

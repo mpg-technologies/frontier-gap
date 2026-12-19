@@ -1,12 +1,11 @@
-"""Pi 0.73.1: `pi -p --mode json`. The kit writes ~/.pi/agent/models.json (OpenRouter through the key proxy, the
-role's upstream pinned with fallbacks off); session files live under the home folder."""
+"""Pi 0.73.1: `pi -p --mode json` with a backend selected in ~/.pi/agent/models.json."""
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
 from fg.eval.config import Price, Role
-from fg.harness.adapters import DUMMY_KEY, KEYPROXY, Parser, as_json, block_text
+from fg.harness.adapters import DUMMY_KEY, KEYPROXY, Parser, as_json, backend_url, block_text
 from fg.harness.types import Session, call_item, message_item, output_item
 
 SESSION_DIR = "/home/agent/.pi/sessions"
@@ -51,9 +50,9 @@ class Pi:
                  "cost": {"input": p.input, "output": p.output,
                           "cacheRead": p.input if p.cache_read is None else p.cache_read,
                           "cacheWrite": p.input if p.cache_write is None else p.cache_write}}
-        if role.provider:
+        if role.backend == "openrouter" and role.provider:
             model["compat"] = {"openRouterRouting": {"only": [role.provider], "allow_fallbacks": False}}
-        return {"providers": {"openrouter": {"baseUrl": BASE_URL, "apiKey": DUMMY_KEY,
+        return {"providers": {role.backend: {"baseUrl": backend_url(role, openrouter=BASE_URL), "apiKey": DUMMY_KEY,
                                              "api": "openai-completions", "models": [model]}}}
 
     def write_config(self, home: Path, role: Role, prices: dict[str, Price]) -> str:
@@ -68,7 +67,7 @@ class Pi:
 
     def argv(self, s: Session, message: str) -> list[str]:
         resume = ["--session", s.harness_session_id] if s.harness_session_id else []
-        return ["pi", "-p", "--mode", "json", "--provider", "openrouter", "--model", s.role.model,
+        return ["pi", "-p", "--mode", "json", "--provider", s.role.backend, "--model", s.role.model,
                 "--session-dir", SESSION_DIR, *resume, message]
 
     def parser(self, prior_cost_usd: float, prices: dict[str, Price], model: str) -> Parser:

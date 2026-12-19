@@ -13,6 +13,13 @@ DUMMY_KEY = "dummy"  # the agent container's only key; the key proxy adds the re
 KEYPROXY = "http://keyproxy/api"
 
 
+def backend_url(role: Role, *, openrouter: str = KEYPROXY + "/v1") -> str:
+    """The API root a harness can reach from its internal network."""
+    if role.backend == "openrouter":
+        return openrouter
+    return f"http://keyproxy/backends/{role.backend}/v1"
+
+
 class Parser:
     """State of one round's stream. ``session_cost_usd`` is the session's cost so far (this round included)."""
 

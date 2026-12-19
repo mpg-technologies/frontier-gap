@@ -137,9 +137,65 @@ Pi + Inkling 2 Small:
 uv run python -m fg run --combo pi-inkling-small --runs 5
 ```
 
+Pi + Muse Glimmer 1.5 is available through two combos. Both use the existing OpenRouter key for the simulated
+user and reviewer.
+
+```bash
+uv run python -m fg images build --only keyproxy
+uv run python -m fg doctor --combo pi-glimmer-openrouter --deep
+uv run python -m fg run --combo pi-glimmer-openrouter --runs 1
+```
+
+For local Ollama, pull `muse-glimmer-1.5` and configure Ollama with at least 32,768 context tokens
+(`OLLAMA_CONTEXT_LENGTH=32768` when starting the server, or the context length setting in the app).
+Add `FG_OLLAMA_BASE_URL=http://host.containers.internal:11434/v1` to the repo's `.env` on macOS.
+The URL must be reachable from the Podman proxy container.
+
+```bash
+ollama pull muse-glimmer-1.5
+uv run python -m fg doctor --combo pi-glimmer-ollama --deep
+uv run python -m fg run --combo pi-glimmer-ollama --runs 1
+```
+
 `--runs N` adds N new runs under `runs/<combo>/`; it does not top up to N. It also resumes any unfinished run
 there first, so after an interruption use a smaller N. Runs cost real money. Keep the computer awake: time asleep
 counts against a step's time limit (on macOS, prefix the command with `caffeinate -is`).
+
+`fg run` and `fg run-step` print stage progress to stderr as they go. For example,
+`run pi-deepseek-1214/9 [2/11] build starting` means the build stage is in progress.
+
+#### Add a combination
+
+1. In [`kit/eval/combos.yaml`](kit/eval/combos.yaml), add a unique name under `combos` and select a registered
+   `harness`, a `backend`, and the exact `model` ID that backend accepts. For example, the existing Glimmer combo is
+   configured as follows inside `combos`.
+
+   ```yaml
+   pi-glimmer-openrouter:
+     harness: pi
+     backend: openrouter
+     model: meta/muse-glimmer-1.5
+     provider: deepinfra/fp4
+   ```
+
+   Set a `provider` pin for OpenRouter. For Ollama, use `backend: ollama`, use the model ID from `ollama list`,
+   and omit `provider`.
+2. If the model ID is new, add a row in [`kit/eval/prices.yaml`](kit/eval/prices.yaml) with `input` and
+   `output` prices in USD per million tokens. Use zero for a local model. For Pi, also set `context_window`
+   and `max_tokens` to match the endpoint and your eval's output limit.
+3. Run a preflight and then one eval, substituting your new combo name for `my-combo`.
+
+   ```bash
+   uv run python -m fg doctor --combo my-combo --deep
+   uv run python -m fg run --combo my-combo --runs 1
+   ```
+
+For a new backend, add a route to [`kit/eval/backends.yaml`](kit/eval/backends.yaml). Declare the supported
+API paths in `apis`, name the `.env` variable for the base URL in `base_url_env`, and optionally name a
+bearer-token variable in `api_key_env`. The URL must be reachable from the Podman proxy. A new harness
+requires an adapter that uses the backend URL helper, a declaration of its required API format, and its
+CLI installed in the agent image. Use a new combo name when switching harnesses or backends so earlier
+runs stay grouped with their original configuration.
 
 ### See the results
 
@@ -167,7 +223,7 @@ uv run python -m fg compare runs --expanded --out reports/comparison.md
 
 ```
 kit/task/          what the agent gets: design-prompt.md, build-prompt.md, brief.md, contract.md, maintainer-prompt.md
-kit/eval/          combos.yaml (combos, roles, budgets), prices.yaml
+kit/eval/          combos.yaml (combos, roles, budgets), backends.yaml (model routes), prices.yaml
 kit/containers/    Containerfiles: agent (the three harnesses), keyproxy, egress, scorer
 kit/private/       checked-in evaluator fixtures kept separate from the agent workspace:
                    hidden_tests/ (black-box pytest suite: base, ambiguity:A1-A5, cr:CR1-CR5 tags),

@@ -2,5 +2,6 @@
 # The official image renders /etc/nginx/templates/*.template into /etc/nginx/conf.d/ with envsubst at start.
 # Base pin is the multi-arch index digest (amd64 and arm64), from the registry's docker-content-digest for the tag.
 FROM nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
-ENV NGINX_ENVSUBST_FILTER=OPENROUTER_API_KEY
+ENV NGINX_ENVSUBST_FILTER="^(OPENROUTER_API_KEY|FG_BACKEND_KEY_[0-9]+)$"
+COPY --chmod=755 15-backends.sh /docker-entrypoint.d/15-backends.sh
 COPY default.conf.template /etc/nginx/templates/default.conf.template

@@ -10,6 +10,7 @@ resolver 1.1.1.1 8.8.8.8 valid=300s ipv6=off;
 
 server {
     listen 80;
+    include /etc/nginx/conf.d/*.inc;
 
     location ~ ^(/openrouter\.ai)?/api/v1/(messages(/count_tokens)?|chat/completions|responses|models|key)$ {
         set $upstream https://openrouter.ai;

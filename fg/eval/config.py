@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -43,6 +44,14 @@ class Role:
     budget: Budget
     provider: str | None = None  # OpenRouter upstream pin, applied outside the kit (see combos.yaml)
     reasoning_effort: str | None = None  # sent with each session this role creates; None: the harness default
+    backend: str = "openrouter"
+
+
+@dataclass(frozen=True)
+class Backend:
+    base_url_env: str
+    apis: tuple[str, ...]
+    api_key_env: str | None = None
 
 
 @dataclass
@@ -55,7 +64,8 @@ class Price:
     max_tokens: int | None = None
 
 
-HARNESSES = ("claude-code", "pi", "codex")
+HARNESS_API = {"claude-code": "messages", "pi": "chat/completions", "codex": "responses"}
+HARNESSES = tuple(HARNESS_API)
 EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 
 
@@ -67,16 +77,24 @@ class KitConfig:
     prices: dict[str, Price]
     maintainer_budget: Budget = field(default_factory=lambda: Budget(None, None))  # per CR
     design_budget: Budget = field(default_factory=lambda: Budget(None, None))  # the design session
+    backends: dict[str, Backend] = field(default_factory=dict)
 
     def maintainer(self, combo: str) -> Role:
         """The CRs run on the combo's own harness and model, so the whole run is one model's work."""
         c = self.combos[combo]
-        return Role(f"fg-maint-{combo}", c.harness, c.model, self.maintainer_budget, c.provider, c.reasoning_effort)
+        return Role(f"fg-maint-{combo}", c.harness, c.model, self.maintainer_budget,
+                    c.provider, c.reasoning_effort, c.backend)
 
     def designer(self, combo: str) -> Role:
         """The design session runs on the combo's own harness and model."""
         c = self.combos[combo]
-        return Role(f"fg-design-{combo}", c.harness, c.model, self.design_budget, c.provider, c.reasoning_effort)
+        return Role(f"fg-design-{combo}", c.harness, c.model, self.design_budget,
+                    c.provider, c.reasoning_effort, c.backend)
+
+    def backends_for(self, combo: str | None) -> dict[str, Backend]:
+        roles = self.combos.values() if combo is None else [self.combos[combo]]
+        return {r.backend: self.backends[r.backend] for r in [*roles, *self.roles.values()]
+                if r.backend != "openrouter"}
 
     def all_roles(self) -> list[Role]:
         return [*self.combos.values(), *(self.designer(k) for k in self.combos),
@@ -91,30 +109,66 @@ def load_prices(path: Path = EVAL / "prices.yaml") -> dict[str, Price]:
         raise ConfigError(f"bad price entry in {path}: {e}") from e
 
 
-def _role(name: str, spec: dict, defaults: dict, where: str) -> Role:
+def load_backends(path: Path) -> dict[str, Backend]:
+    if not path.exists():
+        return {}
+    raw = yaml.safe_load(path.read_text()) or {}
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{path}: expected a mapping of backend names")
+    backends = {}
+    for name, spec in raw.items():
+        if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9-]*", name) or name == "openrouter":
+            raise ConfigError(f"{path}: invalid or reserved backend name {name!r}")
+        if not isinstance(spec, dict) or spec.keys() - {"base_url_env", "apis", "api_key_env"}:
+            raise ConfigError(f"backend {name}: expected base_url_env, apis and an optional api_key_env")
+        base, apis, key = (spec.get(k) for k in ("base_url_env", "apis", "api_key_env"))
+        for variable in [base, *([key] if key is not None else [])]:
+            if not isinstance(variable, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]*", variable):
+                raise ConfigError(f"backend {name}: expected environment variable names")
+        if not isinstance(apis, list) or not apis or any(a not in HARNESS_API.values() for a in apis):
+            raise ConfigError(f"backend {name}: declare supported apis from {', '.join(HARNESS_API.values())}")
+        backends[name] = Backend(base, tuple(dict.fromkeys(apis)), key)
+    return backends
+
+
+def _role(name: str, spec: dict, defaults: dict, where: str, backends: dict[str, Backend]) -> Role:
     if "skills" in spec:
         raise ConfigError(f"{where}: 'skills' is not supported yet")
-    for key in ("harness", "model", "provider"):
+    for key in ("harness", "model"):
         if not spec.get(key):
             raise ConfigError(f"{where}: missing {key}")
     if spec["harness"] not in HARNESSES:
         raise ConfigError(f"{where}: harness {spec['harness']!r} is not one of {', '.join(HARNESSES)}")
+    backend = spec.get("backend", "openrouter")
+    provider = spec.get("provider")
+    if backend == "openrouter":
+        if not provider:
+            raise ConfigError(f"{where}: missing OpenRouter provider pin")
+    else:
+        if not isinstance(backend, str) or backend not in backends:
+            raise ConfigError(f"{where}: unknown backend {backend!r}")
+        if provider is not None:
+            raise ConfigError(f"{where}: provider pins apply to OpenRouter")
+        api = HARNESS_API[spec["harness"]]
+        if api not in backends[backend].apis:
+            raise ConfigError(f"{where}: {spec['harness']} requires {api}; backend {backend} does not declare it")
     effort = spec.get("reasoning_effort")
     if effort is not None and effort not in EFFORTS:
         raise ConfigError(f"{where}: reasoning_effort {effort!r} is not one of {', '.join(EFFORTS)}")
     return Role(name, spec["harness"], spec["model"],
                 Budget(spec.get("max_minutes", defaults.get("max_minutes")),
                        spec.get("max_cost_usd", defaults.get("max_cost_usd"))),
-                spec["provider"], effort)
+                provider, effort, backend)
 
 
 def load_config(path: Path = EVAL / "combos.yaml") -> KitConfig:
     raw = yaml.safe_load(path.read_text()) or {}
     defaults = raw.get("defaults") or {}
-    combos = {k: _role(f"fg-build-{k}", v or {}, defaults, f"combo {k}")
+    backends = load_backends(path.with_name("backends.yaml"))
+    combos = {k: _role(f"fg-build-{k}", v or {}, defaults, f"combo {k}", backends)
               for k, v in (raw.get("combos") or {}).items()}
     # Roles carry their own budgets; the combo defaults do not apply to them.
-    roles = {k: _role(f"fg-{k}", v or {}, {}, f"role {k}") for k, v in (raw.get("roles") or {}).items()}
+    roles = {k: _role(f"fg-{k}", v or {}, {}, f"role {k}", backends) for k, v in (raw.get("roles") or {}).items()}
     if "maintainer" in roles:
         raise ConfigError("the maintainer is each combo's own harness and model: give only its budget, under "
                           "top-level 'maintainer', not a role")
@@ -134,7 +188,7 @@ def load_config(path: Path = EVAL / "combos.yaml") -> KitConfig:
         if r.harness == "pi" and not (prices[r.model].context_window and prices[r.model].max_tokens):
             raise ConfigError(f"model {r.model} ({r.name}) runs on pi: prices.yaml needs context_window and max_tokens")
     return KitConfig(baseline, combos, roles, prices, Budget(mb.get("max_minutes"), mb.get("max_cost_usd")),
-                     Budget(db.get("max_minutes"), db.get("max_cost_usd")))
+                     Budget(db.get("max_minutes"), db.get("max_cost_usd")), backends)
 
 
 def config_hash(text: str) -> str:

@@ -1,0 +1,5 @@
+# OpenRouter uses the built-in key proxy route and OPENROUTER_API_KEY.
+# Other backends declare the request formats they implement and read their URL from .env.
+ollama:
+  base_url_env: FG_OLLAMA_BASE_URL
+  apis: [chat/completions]

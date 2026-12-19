@@ -16,7 +16,7 @@ from fg.eval import scorer
 from fg.eval.config import KitConfig, Role, read_env
 from fg.harness import images
 from fg.harness.adapters import ADAPTERS
-from fg.harness.containers import build_network
+from fg.harness.containers import backend_proxy_env, build_network
 from fg.harness.session import Harness
 from fg.harness.types import ContainerSpec, RoundBudget, Session
 
@@ -61,10 +61,10 @@ def openrouter_endpoints(model: str) -> list[str]:
     return [e.get("tag") or e.get("provider_name") for e in (r.json().get("data") or {}).get("endpoints", [])]
 
 
-def _provider_checks(cfg: KitConfig) -> list[Check]:
+def _provider_checks(roles: list[Role]) -> list[Check]:
     """Each pinned provider must serve its model, or every request to it fails (fallbacks are off)."""
     checks = []
-    pins = sorted({(r.model, r.provider) for r in cfg.all_roles()})
+    pins = sorted({(r.model, r.provider) for r in roles if r.backend == "openrouter" and r.provider})
     for model, provider in pins:
         name = f"provider:{model}@{provider}"
         try:
@@ -77,6 +77,18 @@ def _provider_checks(cfg: KitConfig) -> list[Check]:
         checks.append(Check(name, ok, f"{provider} serves {model}" if ok else
                             f"{provider} does not serve {model}; OpenRouter lists: {', '.join(tags) or 'none'}",
                             None if ok else "pick a listed provider in kit/eval/combos.yaml"))
+    return checks
+
+
+def _backend_checks(cfg: KitConfig, combo: str | None, env: dict[str, str]) -> list[Check]:
+    checks = []
+    for name, backend in cfg.backends_for(combo).items():
+        try:
+            backend_proxy_env({name: backend}, env)
+        except ValueError as e:
+            checks.append(Check(f"backend:{name}", False, str(e)))
+        else:
+            checks.append(Check(f"backend:{name}", True, f"{backend.base_url_env} is configured"))
     return checks
 
 
@@ -164,13 +176,13 @@ def _prune(doctor_dir: Path, keep: int = DEEP_KEEP) -> None:
         pass
 
 
-def _deep_checks(cfg: KitConfig, containers, runs_dir: Path, now) -> list[Check]:
+def _deep_checks(cfg: KitConfig, combos: dict[str, Role], containers, runs_dir: Path, now) -> list[Check]:
     """One real round per combo (its builder role) and per fixed role, each in its own session."""
     t = now()
     stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(t)) + f"-{int(t % 1 * 1_000_000):06d}"
     base = runs_dir / ".doctor" / stamp
     harness = Harness(containers, cfg.prices, images.image_tag("agent"), now=now)
-    cases = [(f"combo-{k}", r, False) for k, r in cfg.combos.items()] + \
+    cases = [(f"combo-{k}", r, False) for k, r in combos.items()] + \
             [(f"role-{k}", r, True) for k, r in cfg.roles.items()]
     checks = []
     try:
@@ -229,7 +241,8 @@ def _cleanup_check(containers, confirm) -> Check:
 
 def doctor(cfg: KitConfig, containers_factory: Callable[[], object], deep: bool = False, cleanup: bool = False,
            confirm: Callable[[str], str] = input, env_file: Path = ROOT / ".env", runner=subprocess.run,
-           now: Callable[[], float] = time.time, runs_dir: Path = ROOT / "runs") -> list[Check]:
+           now: Callable[[], float] = time.time, runs_dir: Path = ROOT / "runs",
+           combo: str | None = None) -> list[Check]:
     env = read_env(env_file)
     first = _env_check(env, env_file)
     if not first.ok:
@@ -241,17 +254,20 @@ def doctor(cfg: KitConfig, containers_factory: Callable[[], object], deep: bool 
     checks = [first, pod, *image_checks,
               Check("private kit", private, f"{shown(PRIVATE)} present" if private else f"{shown(PRIVATE)} missing",
                     None if private else PRIVATE_MISSING)]
-    for key, role in cfg.combos.items():
+    combos = cfg.combos if combo is None else {combo: cfg.combos[combo]}
+    for key, role in combos.items():
         ok = harness_available(role)
         checks.append(Check(f"harness:{key}", ok, f"{role.harness} {'has an adapter' if ok else 'is unknown'}",
                             None if ok else harness_fix(role.harness)))
-    checks.extend(_provider_checks(cfg))
-    ready = pod.ok and all(c.ok for c in image_checks)
-    needs = "podman and every image must pass first"
+    checks.extend(_provider_checks([*combos.values(), *cfg.roles.values()]))
+    backend_checks = _backend_checks(cfg, combo, env)
+    checks.extend(backend_checks)
+    ready = pod.ok and all(c.ok for c in [*image_checks, *backend_checks])
+    needs = "Podman, images and backend configuration must pass first"
     key = _key_check(containers_factory()) if ready else Check("key", False, "not tested", needs)
     checks.append(key)
     if deep:
-        checks.extend(_deep_checks(cfg, containers_factory(), runs_dir, now) if key.ok
+        checks.extend(_deep_checks(cfg, combos, containers_factory(), runs_dir, now) if key.ok
                       else [Check("deep", False, "not run", "the key check must pass first")])
     if cleanup:
         checks.append(_cleanup_check(containers_factory(), confirm) if pod.ok

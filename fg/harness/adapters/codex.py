@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from fg.eval.config import Price, Role
-from fg.harness.adapters import DUMMY_KEY, KEYPROXY, Parser, as_json
+from fg.harness.adapters import DUMMY_KEY, Parser, as_json, backend_url
 from fg.harness.types import Session, call_item, message_item, output_item
 
 TOOL_ITEM_SKIP = {"id", "type", "status", "aggregated_output", "exit_code"}
@@ -68,13 +68,15 @@ class CodexParser(Parser):
 
 class Codex:
     def config_toml(self, role: Role) -> str:
-        lines = [f"model = {json.dumps(role.model)}", 'model_provider = "openrouter"']
+        name = "OpenRouter" if role.backend == "openrouter" else role.backend
+        lines = [f"model = {json.dumps(role.model)}", f"model_provider = {json.dumps(role.backend)}"]
         if role.reasoning_effort:
             lines.append(f"model_reasoning_effort = {json.dumps(role.reasoning_effort)}")
         lines += ['web_search = "disabled"', 'sandbox_mode = "danger-full-access"', 'approval_policy = "never"',
                   "check_for_update_on_startup = false", "",
-                  "[model_providers.openrouter]", 'name = "OpenRouter"', f'base_url = "{KEYPROXY}/v1"',
-                  'env_key = "OPENROUTER_API_KEY"', 'wire_api = "responses"']
+                  f"[model_providers.{role.backend}]", f'name = "{name}"',
+                  f'base_url = "{backend_url(role)}"', f'env_key = "{self._key_env(role)}"',
+                  'wire_api = "responses"']
         return "\n".join(lines) + "\n"
 
     def write_config(self, home: Path, role: Role, prices: dict[str, Price]) -> str:
@@ -85,7 +87,10 @@ class Codex:
         return text
 
     def env(self, role: Role) -> dict[str, str]:
-        return {"OPENROUTER_API_KEY": DUMMY_KEY}
+        return {self._key_env(role): DUMMY_KEY}
+
+    def _key_env(self, role: Role) -> str:
+        return "OPENROUTER_API_KEY" if role.backend == "openrouter" else "FG_BACKEND_API_KEY"
 
     def argv(self, s: Session, message: str) -> list[str]:
         if s.harness_session_id:

@@ -57,6 +57,7 @@ class RunContext:
     score_fn: Callable = run_fg
     evidence_fn: Callable = collect  # test evidence for the scorecard
     now: Callable[[], float] = time.time
+    progress: Callable[[str], None] = field(default=lambda _message: None, repr=False)
     state: dict = field(init=False)
     _harness: Harness | None = field(init=False, default=None)
 
@@ -64,6 +65,12 @@ class RunContext:
         self.run_dir = Path(self.run_dir)
         self.state = load_state(self.run_dir) or {"combo": self.combo, "run": self.n, "steps": {},
                                                   "not_scored": False, "done": False}
+        roles = {r.name: {"harness": r.harness, "model": r.model, "backend": r.backend,
+                          "provider": r.provider, "reasoning_effort": r.reasoning_effort}
+                 for r in self.run_roles()}
+        if "roles" in self.state and self.state["roles"] != roles:
+            raise ValueError(f"{self.run_dir}: role configuration changed; use a new combo name for a different eval")
+        self.state["roles"] = roles
 
     # -- state and meta ----------------------------------------------------------------------------------------
 
@@ -72,6 +79,9 @@ class RunContext:
 
     def step(self, key: str) -> dict:
         return self.state["steps"].setdefault(key, {"status": "running"})
+
+    def report_progress(self, message: str) -> None:
+        self.progress(f"run {self.combo}/{self.n} {message}")
 
     def meta(self) -> dict:
         p = self.run_dir / "meta.yaml"
@@ -219,14 +229,22 @@ def _check_step(step: str) -> None:
 def _run_step(ctx: RunContext, step: str) -> None:
     if ctx.state["steps"].get(step, {}).get("status") == "done":
         _reset(ctx, [step])
+    resuming = ctx.state["steps"].get(step, {}).get("status") == "running"
+    stage = f"[{STEPS.index(step) + 1}/{len(STEPS)}] {step}"
     entry = ctx.step(step)
     if ctx.state["not_scored"] and step in SKIPPED_WHEN_NOT_SCORED:
         entry["skipped"] = True
+        result = "skipped (build did not qualify for scoring)"
     else:
         ctx.save()
+        action = "resuming" if resuming else "starting"
+        ctx.report_progress(f"{stage} {action}")
+        started = time.monotonic()
         steps.STEP_FUNCS[step](ctx)
+        result = f"finished ({time.monotonic() - started:.1f}s)"
     entry["status"] = "done"
     ctx.save()
+    ctx.report_progress(f"{stage} {result}")
 
 
 def _finish(ctx: RunContext) -> None:
@@ -237,6 +255,7 @@ def _finish(ctx: RunContext) -> None:
 
 def run_step(ctx: RunContext, step: str) -> None:
     _check_step(step)
+    ctx.report_progress("setting up containers")
     ctx.containers.ensure_run(ctx.run_id)
     _run_step(ctx, step)
     _finish(ctx)
@@ -245,6 +264,7 @@ def run_step(ctx: RunContext, step: str) -> None:
 def run_pipeline(ctx: RunContext, from_step: str | None = None) -> dict:
     if from_step is not None:
         _check_step(from_step)
+    ctx.report_progress("setting up containers")
     ctx.containers.ensure_run(ctx.run_id)
     if from_step is not None:
         _reset(ctx, STEPS[STEPS.index(from_step):])

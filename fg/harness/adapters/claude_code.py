@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from fg.eval.config import Price, Role
-from fg.harness.adapters import DUMMY_KEY, KEYPROXY, Parser, as_json, block_text
+from fg.harness.adapters import DUMMY_KEY, Parser, as_json, backend_url, block_text
 from fg.harness.types import Session, call_item, message_item, output_item
 
 # Web access and fan-out to other agents are off for every builder (2.1.347's subagent tool is `Task`).
@@ -72,7 +72,8 @@ class ClaudeCode:
         return as_json({"flags": self._flags(role), "env": self.env(role)})
 
     def env(self, role: Role) -> dict[str, str]:
-        return {"ANTHROPIC_BASE_URL": KEYPROXY, "ANTHROPIC_AUTH_TOKEN": DUMMY_KEY, "ANTHROPIC_API_KEY": "",
+        return {"ANTHROPIC_BASE_URL": backend_url(role).removesuffix("/v1"),
+                "ANTHROPIC_AUTH_TOKEN": DUMMY_KEY, "ANTHROPIC_API_KEY": "",
                 "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
 
     def _flags(self, role: Role) -> list[str]:

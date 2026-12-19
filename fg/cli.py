@@ -21,9 +21,9 @@ def _env_file() -> Path:
     return fg.ROOT / ".env"
 
 
-def _containers():
+def _containers(cfg, combo):
     from fg.harness.containers import Podman
-    return Podman(_podman_connection(), _env_file())
+    return Podman(_podman_connection(), _env_file(), backends=cfg.backends_for(combo))
 
 
 # Commands that need the private kit (hidden tests, answers, change requests, reference).
@@ -33,6 +33,10 @@ PRIVATE_CMDS = frozenset({"evidence", "test", "footprint", "validate", "run", "r
 def _err(msg: str) -> int:
     print(msg, file=sys.stderr)
     return 2
+
+
+def _print_progress(message: str) -> None:
+    print(message, file=sys.stderr, flush=True)
 
 
 _DESIGN_WARNING = "note: re-running design resets work/main (the design session starts again on a fresh workspace)."
@@ -131,8 +135,10 @@ def _cmd_doctor(a) -> int:
         cfg = load_config()
     except ConfigError as e:
         return _err(f"config error: {e}")
-    checks = dr.doctor(cfg, _containers, deep=a.deep, cleanup=a.cleanup, env_file=_env_file(),
-                       runner=subprocess.run, runs_dir=pipeline.RUNS)
+    if a.combo and a.combo not in cfg.combos:
+        return _err(f"unknown combo {a.combo!r}; expected one of {', '.join(cfg.combos)}")
+    checks = dr.doctor(cfg, lambda: _containers(cfg, a.combo), deep=a.deep, cleanup=a.cleanup,
+                       env_file=_env_file(), runner=subprocess.run, runs_dir=pipeline.RUNS, combo=a.combo)
     print(dr.format_checks(checks))
     return 0 if all(c.ok for c in checks) else 1
 
@@ -166,14 +172,14 @@ def _cmd_run(a) -> int:
         return _err(problem)
     if a.from_step == "design" and resume:
         print(_DESIGN_WARNING, file=sys.stderr)
-    containers = _containers()
+    containers = _containers(cfg, a.combo)
     numbers = [int(d.name) for d in resume] + pipeline.next_run_numbers(combo_dir, a.runs)
     score_fn, evidence_fn = _score_fn(), _evidence_fn()
     try:
         for n in numbers:
             ctx = pipeline.RunContext(combo_dir / str(n), a.combo, n, cfg, containers, score_fn=score_fn,
-                                      evidence_fn=evidence_fn)
-            print(f"run {a.combo}/{n}")
+                                      evidence_fn=evidence_fn, progress=_print_progress)
+            print(f"run {a.combo}/{n}", flush=True)
             state = pipeline.run_pipeline(ctx, from_step=a.from_step if n in {int(d.name) for d in resume} else None)
             print(f"run {a.combo}/{n}: done={state.get('done')} not_scored={state.get('not_scored')}"
                   f"{_score_summary(ctx.run_dir)}")
@@ -217,8 +223,8 @@ def _cmd_run_step(a) -> int:
     if a.step == "design":
         print(_DESIGN_WARNING, file=sys.stderr)
     try:
-        ctx = pipeline.RunContext(run_dir, combo, int(run_dir.name), cfg, _containers(), score_fn=_score_fn(),
-                                  evidence_fn=_evidence_fn())
+        ctx = pipeline.RunContext(run_dir, combo, int(run_dir.name), cfg, _containers(cfg, combo), score_fn=_score_fn(),
+                                  evidence_fn=_evidence_fn(), progress=_print_progress)
         pipeline.run_step(ctx, a.step)
     except PodmanUnavailable as e:
         print(f"Podman unavailable ({e}). State is saved; fix Podman, then re-run the step.", file=sys.stderr)
@@ -273,6 +279,7 @@ def main(argv: list[str] | None = None) -> int:
     v = sub.add_parser("validate", help="prove the hidden tests catch every mutant of the reference")
     v.add_argument("--out")
     dc = sub.add_parser("doctor", help="preflight: .env key, Podman, images, harnesses, providers, key proxy")
+    dc.add_argument("--combo", help="check one combination and the fixed evaluation roles")
     dc.add_argument("--deep", action="store_true", help="also run one real round per combo and role (costs cents)")
     dc.add_argument("--cleanup", action="store_true",
                     help="list and, on confirmation (y), remove stale fg- containers and networks")

@@ -89,12 +89,17 @@ def matches(pin: str | None, provider_name: str) -> bool:
 
 def served_by(sessions: dict[str, tuple[Role, Path]], key: str | None,
               sleep: Callable[[float], None] = time.sleep) -> tuple[dict[str, list[str] | str], list[str]]:
-    """``{session: [provider names] | "unconfirmed"}`` and the sessions served by anything but their role's pin.
-    Never raises for a lookup: no key, no ids or no answer make the session "unconfirmed"."""
+    """Report observed OpenRouter providers, or the configured route for other backends.
+
+    OpenRouter sessions without lookup evidence are "unconfirmed".
+    """
     served: dict[str, list[str] | str] = {}
     mismatch: list[str] = []
     with httpx.Client(transport=TRANSPORT, timeout=TIMEOUT_S) as client:
         for name, (role, home) in sorted(sessions.items()):
+            if role.backend != "openrouter":
+                served[name] = f"configured:{role.backend}"
+                continue
             ids = sample(generation_ids(home, role.harness)) if key else []
             names = sorted({p for p in (_provider(client, i, key, sleep) for i in ids) if p})
             served[name] = names or UNCONFIRMED

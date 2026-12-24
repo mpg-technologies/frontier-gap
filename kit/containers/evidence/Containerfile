@@ -11,4 +11,9 @@ RUN uv pip install --only-binary :all: --python /tmp/prep/bin/python \
     fastapi==0.115.12 uvicorn==0.34.2 tzdata==2025.2 httpx==0.28.1 pytest==8.3.5
 RUN uv pip install --only-binary :all: --python /tmp/prep/bin/python \
     fastapi==0.115.6 uvicorn==0.34.0 httpx==0.28.1 pytest==8.3.4
+RUN uv pip install --only-binary :all: --python /tmp/prep/bin/python \
+    fastapi==0.115.6 uvicorn==0.34.0 tzdata==2024.2 httpx==0.28.1 pytest==8.3.4
+RUN uv pip install --only-binary :all: --python /tmp/prep/bin/python \
+    fastapi==0.168.4 uvicorn==0.58.0 tzdata==2026.6 pytest==9.2.0 httpx==0.29.0
+RUN uv pip install --only-binary :all: --python /tmp/prep/bin/python tzdata==2025.3
 ENV UV_OFFLINE=1 UV_NO_BUILD=1

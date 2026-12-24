@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from fg.eval.steps import _commit, _export
 from fg.eval.workspace import EXCLUDE_DIRS, MAX_FILE_BYTES, REVIEW_EXCLUDE, ROOT_ONLY_FILES, copy_tree, seed
 
 
@@ -105,3 +106,23 @@ def test_copy_skips_unlistable_dir(tmp_path):
     finally:
         (src / "locked").chmod(0o755)
     assert (tmp_path / "out/ok.txt").read_text() == "fine"
+
+
+def test_copy_keeps_executable_bit(tmp_path):
+    src = tmp_path / "src"
+    _put(src, {"run.sh": "#!/bin/sh\n", "plain.txt": "p"})
+    (src / "run.sh").chmod(0o755)
+    (src / "plain.txt").chmod(0o644)
+    assert copy_tree(src, tmp_path / "out") == []
+    assert os.access(tmp_path / "out/run.sh", os.X_OK)
+    assert not os.access(tmp_path / "out/plain.txt", os.X_OK)
+
+
+def test_commit_and_export_keep_executable_bit(tmp_path):
+    ws = tmp_path / "ws"
+    _put(ws, {"run.sh": "#!/bin/sh\n", "app/plain.txt": "p"})
+    (ws / "run.sh").chmod(0o755)
+    _commit(ws, "m", "t")
+    _export(ws, "t", tmp_path / "out")
+    assert os.access(tmp_path / "out/run.sh", os.X_OK)
+    assert not os.access(tmp_path / "out/app/plain.txt", os.X_OK)

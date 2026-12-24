@@ -8,6 +8,13 @@
 # messages/count_tokens (token counting before compaction) and models (model listing), exact paths only.
 resolver 1.1.1.1 8.8.8.8 valid=300s ipv6=off;
 
+# Claude Code and Codex cannot send OpenRouter's provider pin, so their base URL names it (/pin/deepinfra/fp8/api) and the
+# proxy puts it at the front of the JSON body. A body that is not a JSON object goes out empty, never unpinned.
+map $request_body $pinned_body {
+    default "";
+    "~^\{(?<body_rest>[\s\S]*)$" '{"provider":{"only":["$pin"],"allow_fallbacks":false},$body_rest';
+}
+
 server {
     listen 80;
     include /etc/nginx/conf.d/*.inc;
@@ -15,6 +22,22 @@ server {
     location ~ ^(/openrouter\.ai)?/api/v1/(messages(/count_tokens)?|chat/completions|responses|models|key)$ {
         set $upstream https://openrouter.ai;
         rewrite ^/openrouter\.ai(/.*)$ $1 break;  # after `set`: `break` ends the rewrite directives
+        proxy_pass $upstream;
+        proxy_http_version 1.1;
+        proxy_ssl_server_name on;
+        proxy_set_header Host openrouter.ai;
+        proxy_set_header Authorization "Bearer ${OPENROUTER_API_KEY}";
+        proxy_set_header x-api-key "";
+        proxy_buffering off;
+        proxy_read_timeout 900s;
+    }
+
+    location ~ "^/pin/(?<pin>[a-z0-9-]+(/[a-z0-9-]+)?)/api/v1/(?<pin_path>messages(/count_tokens)?|responses)$" {
+        set $upstream https://openrouter.ai;
+        rewrite ^ /api/v1/$pin_path break;
+        client_max_body_size 64m;
+        client_body_buffer_size 64m;  # $request_body is only set when the whole body is in memory
+        proxy_set_body $pinned_body;
         proxy_pass $upstream;
         proxy_http_version 1.1;
         proxy_ssl_server_name on;

@@ -20,6 +20,14 @@ def backend_url(role: Role, *, openrouter: str = KEYPROXY + "/v1") -> str:
     return f"http://keyproxy/backends/{role.backend}/v1"
 
 
+def pinned_url(role: Role) -> str:
+    """``backend_url`` for a harness that cannot send OpenRouter's provider pin itself: the key proxy adds the pin
+    named in this URL, with fallbacks off."""
+    if role.backend == "openrouter" and role.provider:
+        return KEYPROXY.replace("/api", f"/pin/{role.provider}/api") + "/v1"
+    return backend_url(role)
+
+
 class Parser:
     """State of one round's stream. ``session_cost_usd`` is the session's cost so far (this round included)."""
 

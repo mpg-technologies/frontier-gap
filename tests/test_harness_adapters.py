@@ -270,9 +270,24 @@ def test_codex_config_sets_effort_and_no_web(tmp_path):
     assert cfg["web_search"] == "disabled"
     assert cfg["sandbox_mode"] == "danger-full-access" and cfg["approval_policy"] == "never"
     prov = cfg["model_providers"]["openrouter"]
-    assert prov["base_url"] == "http://keyproxy/api/v1" and prov["wire_api"] == "responses"
+    assert prov["base_url"] == "http://keyproxy/pin/openai/api/v1" and prov["wire_api"] == "responses"
     assert prov["env_key"] == "OPENROUTER_API_KEY"
     assert ADAPTERS["codex"].env(ROLES["codex"]) == {"OPENROUTER_API_KEY": "dummy"}
+
+
+def test_claude_open_model_is_pinned_and_keeps_background_calls_on_it():
+    model = "deepseek/deepseek-v4.1-flash-1017"
+    env = ADAPTERS["claude-code"].env(Role("fg-build-x", "claude-code", model, Budget(None, None), "deepinfra/fp8"))
+    assert env["ANTHROPIC_BASE_URL"] == "http://keyproxy/pin/deepinfra/fp8/api"
+    assert {env[f"ANTHROPIC_DEFAULT_{t}_MODEL"] for t in ("HAIKU", "SONNET", "OPUS")} == {model}
+    assert not [k for k in ADAPTERS["claude-code"].env(ROLES["claude-code"]) if k.startswith("ANTHROPIC_DEFAULT")]
+
+
+def test_claude_open_model_cost_priced_from_session_tokens():
+    p = ADAPTERS["claude-code"].parser(0.01, {"m/x": Price(1.0, 2.0, cache_read=0.1)}, "m/x")
+    p.feed({"type": "result", "result": "ok", "total_cost_usd": 99.0, "modelUsage": {"m/x": {
+        "inputTokens": 100_000, "outputTokens": 10_000, "cacheReadInputTokens": 1_000_000}}})
+    assert p.session_cost_usd == pytest.approx(0.1 + 0.02 + 0.1)
 
 
 def test_codex_config_without_effort_leaves_the_default(tmp_path):

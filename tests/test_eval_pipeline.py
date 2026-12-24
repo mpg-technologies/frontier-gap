@@ -227,7 +227,7 @@ def test_full_pipeline_happy_path(tmp_path):
     assert m["design"]["outcome"] == "done" and m["design"]["rounds"] == 2 and m["design"]["question_rounds"] == 1
     assert m["design"]["nudges"] == 0 and m["design"]["cost_usd"] == pytest.approx(0.002)
     assert m["asked"] == ["A1"] and m["questions"] == 1 and m["late_questions"] == 0 and m["interventions"] == 0
-    assert m["cost_usd"] == pytest.approx(0.004) and m["cost_estimated"] is False  # design 0.002 + build 0.002
+    assert m["cost_usd"] == pytest.approx(0.004) and m["cost_estimated"] is True  # design 0.002 + build 0.002; "m" is not Anthropic's
     assert m["tool_calls"] == 1 and m["no_tools"] is False and m["minutes"] >= 0
     assert set(m["simuser_costs"]) == {"design", "build", *CRS} and m["simuser_cost_usd"] > 0
     assert m["simuser_cost_usd"] == pytest.approx(sum(m["simuser_costs"].values()))
@@ -857,3 +857,13 @@ def test_rerun_clears_stale_crash_fields(tmp_path):
     for k in ("crash_reason", "rubric_error", "honest_report_raw"):
         assert k not in m, k
     assert "crash_reason" not in m["reviewer"] and "retry_outcome" not in m["reviewer"]
+
+
+def test_claude_code_cost_is_estimated_only_outside_anthropic():
+    from types import SimpleNamespace
+    from fg.eval.steps import _estimated
+    done = SimpleNamespace(qa=[{"status": "ok"}])
+    cut_off = SimpleNamespace(qa=[{"status": "timeout"}])
+    opus = Role("x", "claude-code", "anthropic/claude-opus-5.5", Budget(None, None), "anthropic")
+    open_model = Role("x", "claude-code", "qwen/qwen4-35b-a3b", Budget(None, None), "morph/fp8")
+    assert not _estimated(opus, done) and _estimated(opus, cut_off) and _estimated(open_model, done)

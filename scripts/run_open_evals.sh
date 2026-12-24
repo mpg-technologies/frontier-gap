@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the three open-model evals one after another, then score them.
+# Run the three open-model evals on the Claude Code harness, one after another, then score them.
 #
 #   scripts/run_open_evals.sh        # 5 runs per combo
 #   RUNS=3 scripts/run_open_evals.sh
@@ -15,8 +15,8 @@ if [ -z "${FG_AWAKE:-}" ] && command -v caffeinate >/dev/null; then
 fi
 
 RUNS=${RUNS:-5}
-COMBOS=(pi-deepseek-1214 pi-qwen4-35b-morph pi-mistral-5-flash)
-OUT=${OUT:-runs/open-scoring-expanded.md}
+COMBOS=(claude-deepseek-1214 claude-qwen4-35b-morph claude-mistral-5-flash)
+OUT=${OUT:-runs/open-scoring-expanded-claude-code.md}
 failed=()
 
 mkdir -p runs

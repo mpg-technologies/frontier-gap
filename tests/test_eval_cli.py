@@ -67,6 +67,7 @@ SERVED = {"deepseek/deepseek-v4.1-flash-1017": ["deepinfra/fp8", "fireworks"],
           "anthropic/claude-opus-5.5": ["anthropic", "amazon-bedrock"],
           "anthropic/claude-sonnet-5.5": ["anthropic", "google-vertex/global"],
           "meta/muse-glimmer-1.5": ["deepinfra/fp4", "inworld"],
+          "mistralai/mistral-5-flash": ["mistral/zdr"],
           "openai/gpt-6.2-sol": ["openai", "azure"]}
 
 

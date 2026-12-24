@@ -13,7 +13,7 @@ MAX_FILE_BYTES = 2_000_000
 
 
 def copy_tree(src: Path, dest: Path, exclude: frozenset[str] = frozenset()) -> list[str]:
-    """Copy ``src`` into ``dest`` (which may already exist) byte for byte; returns the sorted "<rel>: <reason>"
+    """Copy ``src`` into ``dest`` (which may already exist) byte for byte, executable bits included; returns the sorted "<rel>: <reason>"
     skips. Symlinks (file or directory, never followed) are skipped as "symlink", files over MAX_FILE_BYTES as
     "too large", unreadable files as "unreadable". EXCLUDE_DIRS and the generic ``exclude`` names are dropped
     silently as any path segment; names in ROOT_ONLY_FILES only at the root. One bad file never fails the copy."""
@@ -54,8 +54,11 @@ def copy_tree(src: Path, dest: Path, exclude: frozenset[str] = frozenset()) -> l
                 if st.st_size > MAX_FILE_BYTES:
                     skipped.append(f"{rel}: too large")
                     continue
-                with f.open("rb") as r, (dest / rel_dir / name).open("wb") as w:
+                target = dest / rel_dir / name
+                with f.open("rb") as r, target.open("wb") as w:
                     shutil.copyfileobj(r, w)
+                if st.st_mode & 0o111:  # keep "executable", the one mode bit git records
+                    target.chmod(target.stat().st_mode | 0o111)
             except OSError:
                 try:
                     (dest / rel_dir / name).unlink(missing_ok=True)

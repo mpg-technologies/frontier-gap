@@ -124,13 +124,13 @@ def _export(ws: Path, rev: str, dest: Path) -> None:
         meta, path = rec.split(b"\t", 1)
         mode, kind, sha = meta.split()
         if kind == b"blob" and mode != b"120000":  # symlinks and submodules are not exported
-            entries.append((path.decode(), sha.decode()))
+            entries.append((path.decode(), sha.decode(), mode == b"100755"))
     if not entries:
         return
     out = subprocess.run(["git", "cat-file", "--batch"], cwd=ws, check=True, capture_output=True,
-                         input="".join(f"{sha}\n" for _, sha in entries).encode()).stdout
+                         input="".join(f"{sha}\n" for _, sha, _ in entries).encode()).stdout
     pos, root = 0, dest.resolve()
-    for path, _ in entries:
+    for path, _, executable in entries:
         header_end = out.index(b"\n", pos)
         size = int(out[pos:header_end].split()[2])
         data = out[header_end + 1:header_end + 1 + size]
@@ -140,6 +140,8 @@ def _export(ws: Path, rev: str, dest: Path) -> None:
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
+        if executable:
+            target.chmod(target.stat().st_mode | 0o111)
 
 
 def _replace_workspace(ws: Path, src: Path) -> None:

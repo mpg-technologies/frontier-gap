@@ -13,6 +13,7 @@ combos:
   pi-inkling-small: {harness: pi,       model: thinkingmachines/inkling-2-small, provider: deepinfra/fp4}
   pi-qwen4-35b: {harness: pi,           model: qwen/qwen4-35b-a3b, provider: deepinfra/fp4}
   pi-qwen4-35b-morph: {harness: pi,     model: qwen/qwen4-35b-a3b, provider: morph/fp8}
+  pi-mistral-5-flash: {harness: pi,     model: mistralai/mistral-5-flash, provider: mistral/zdr}
   pi-glimmer-ollama: {harness: pi, backend: ollama, model: muse-glimmer-1.5:latest}
   pi-glimmer-openrouter: {harness: pi, backend: openrouter, model: meta/muse-glimmer-1.5, provider: deepinfra/fp4}
 # The design session runs on each combo's own harness and model; only its budget is set here.

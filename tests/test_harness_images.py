@@ -61,12 +61,12 @@ def test_missing_images_lists_unbuilt():
 
 def _keyproxy_allows(path: str) -> bool:
     """Whether the key proxy forwards ``path``: nginx normalises the URI (dot segments, query dropped) and then
-    matches the template's one forwarding location; everything else answers 403."""
+    matches one of the template's forwarding locations; everything else answers 403."""
     import posixpath
     template = (images.IMAGES["keyproxy"] / "default.conf.template").read_text()
-    (regex,) = re.findall(r"location ~ (\S+) \{", template)
+    regexes = [r.replace("(?<", "(?P<") for r in re.findall(r'location ~ "?([^\s"]+)"? \{', template)]
     uri = posixpath.normpath(path.split("?", 1)[0])
-    return re.search(regex, uri) is not None
+    return any(re.search(r, uri) for r in regexes)
 
 
 def test_keyproxy_forwards_only_the_harness_endpoints():
@@ -86,3 +86,17 @@ def test_evidence_image_builds_on_the_scorer_image():
     argv = images.build_argv("evidence", "box")
     assert argv[:3] == ["podman", "--connection", "box"] and "build" in argv
     assert f"SCORER={scorer.scorer_image()}" in argv and evidence.IMAGE in argv
+
+
+def test_keyproxy_pin_route_forwards_only_model_calls():
+    template = (images.IMAGES["keyproxy"] / "default.conf.template").read_text()
+    _regex, pin = re.findall(r'location ~ "?([^\s"]+)"? \{', template)
+    pin = pin.replace("(?<", "(?P<")
+    for path, want in {"/pin/deepinfra/fp8/api/v1/messages": "deepinfra/fp8",
+                       "/pin/mistral/zdr/api/v1/messages": "mistral/zdr",
+                       "/pin/openai/api/v1/responses": "openai"}.items():
+        assert re.search(pin, path)["pin"] == want
+    for path in ("/pin/api/v1/messages", "/pin/deepinfra/fp8/api/v1/key", "/pin/deepinfra/fp8/api/v1/keys",
+                 '/pin/a"b/api/v1/messages', "/pin/deepinfra/fp8/api/v1/messages/x",
+                 "/pin/openai/api/v1/responses/x"):
+        assert not re.search(pin, path)

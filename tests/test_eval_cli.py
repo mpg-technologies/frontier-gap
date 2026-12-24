@@ -184,7 +184,7 @@ def deep_script(fail_for=None):
             raise ValueError("bad payload")
         if "combo-pi-" in name:
             return [{"line": e} for e in pi_lines("Working.", 0.02, "sid-p")]
-        if "claude-opus" in name:
+        if "combo-claude-" in name:
             return [{"line": e} for e in claude_lines("Working.", 0.03, "sid-c")]
         return [{"line": e} for e in codex_lines("Working.", {"input_tokens": 1000, "output_tokens": 100}, "sid-x")]
     return script

@@ -299,8 +299,10 @@ def _simuser_meta(ctx: RunContext, step: str, entry: dict) -> None:
 
 
 def _estimated(role: Role, st: LoopState) -> bool:
-    """Codex's cost is always priced from tokens; Claude Code's is, for a round cut off before its result."""
-    return role.harness == "codex" or (role.harness == "claude-code" and any(q.get("status") != "ok" for q in st.qa))
+    """Codex's cost is always priced from tokens; Claude Code's is for models outside Anthropic, and for a round
+    cut off before its result."""
+    return role.harness == "codex" or (role.harness == "claude-code" and (
+        not role.model.startswith("anthropic/") or any(q.get("status") != "ok" for q in st.qa)))
 
 
 def _agent_hash(ctx: RunContext, role: Role) -> str:

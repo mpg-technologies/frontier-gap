@@ -1,13 +1,13 @@
-"""Codex CLI 0.177.4: `codex exec --json`. The kit writes ~/.codex/config.toml: OpenRouter through the key proxy,
-web search off, and no Codex sandbox (its bwrap sandbox cannot run in the container; the container is the
-sandbox). Model and settings live in the config file because `codex exec resume` takes no --sandbox."""
+"""Codex CLI 0.177.4: `codex exec --json`. The kit writes ~/.codex/config.toml: OpenRouter through the key proxy
+(which adds the provider pin: Codex cannot send it), web search off, and no Codex sandbox (its bwrap sandbox cannot
+run in the container; the container is the sandbox). Model and settings live in the config file because `codex exec resume` takes no --sandbox."""
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
 from fg.eval.config import Price, Role
-from fg.harness.adapters import DUMMY_KEY, Parser, as_json, backend_url
+from fg.harness.adapters import DUMMY_KEY, Parser, as_json, pinned_url
 from fg.harness.types import Session, call_item, message_item, output_item
 
 TOOL_ITEM_SKIP = {"id", "type", "status", "aggregated_output", "exit_code"}
@@ -75,7 +75,7 @@ class Codex:
         lines += ['web_search = "disabled"', 'sandbox_mode = "danger-full-access"', 'approval_policy = "never"',
                   "check_for_update_on_startup = false", "",
                   f"[model_providers.{role.backend}]", f'name = "{name}"',
-                  f'base_url = "{backend_url(role)}"', f'env_key = "{self._key_env(role)}"',
+                  f'base_url = "{pinned_url(role)}"', f'env_key = "{self._key_env(role)}"',
                   'wire_api = "responses"']
         return "\n".join(lines) + "\n"
 

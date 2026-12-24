@@ -1,19 +1,27 @@
-"""Claude Code 2.1.347: `claude -p --output-format stream-json`. No config files; env points it at the key proxy."""
+"""Claude Code 2.1.347: `claude -p --output-format stream-json`. No config files; env points it at the key proxy.
+Models outside Anthropic get three extras: the provider pin (added by the key proxy), every background call on the
+same model, and a cost priced from tokens, since Claude Code prices only Anthropic's models."""
 from __future__ import annotations
 
 from pathlib import Path
 
 from fg.eval.config import Price, Role
-from fg.harness.adapters import DUMMY_KEY, Parser, as_json, backend_url, block_text
+from fg.harness.adapters import DUMMY_KEY, Parser, as_json, backend_url, block_text, pinned_url
 from fg.harness.types import Session, call_item, message_item, output_item
 
 # Web access and fan-out to other agents are off for every builder (2.1.347's subagent tool is `Task`).
 DISALLOWED_TOOLS = ("WebSearch", "WebFetch", "Task", "SendMessage", "ListAgents", "Workflow")
 
 
+def is_anthropic(model: str) -> bool:
+    return model.startswith("anthropic/")
+
+
 class ClaudeCodeParser(Parser):
     """Cost: until `result`, prior + this round's assistant usage priced from prices.yaml (last usage seen per
-    message id: a message's events repeat its usage); on `result`, the stream's running session total."""
+    message id: a message's events repeat its usage); on `result`, the running session total: the stream's own
+    dollars for Anthropic models, its token totals (modelUsage) priced from prices.yaml for others (its dollars if it
+    gives no tokens: never free, so the budget still holds)."""
 
     def __init__(self, prior_cost_usd: float, prices: dict[str, Price], model: str):
         super().__init__(prior_cost_usd, prices, model)
@@ -42,13 +50,22 @@ class ClaudeCodeParser(Parser):
                     self.items.append(output_item(block.get("tool_use_id", ""), block_text(block.get("content"))))
         elif kind == "result":
             self.ended = True
-            if event.get("total_cost_usd") is not None:
+            if not is_anthropic(self.model) and event.get("modelUsage"):
+                self.session_cost_usd = max(self.session_cost_usd, self._price_session(event["modelUsage"]))
+            elif event.get("total_cost_usd") is not None:
                 # a running session total; never below the prior (a resume after a killed round)
                 self.session_cost_usd = max(self.prior_cost_usd, float(event["total_cost_usd"]))
             result = event.get("result")
             self.final_text = result if isinstance(result, str) else self._last_text()
             if event.get("is_error"):
                 self.fail(f"claude {event.get('subtype') or 'error'}: {result or ''}".strip())
+
+    def _price_session(self, by_model: dict[str, dict]) -> float:
+        p = self.prices[self.model]
+        return sum((u.get("inputTokens") or 0) * p.input + (u.get("outputTokens") or 0) * p.output
+                   + (u.get("cacheReadInputTokens") or 0) * (p.input if p.cache_read is None else p.cache_read)
+                   + (u.get("cacheCreationInputTokens") or 0) * (p.input if p.cache_write is None else p.cache_write)
+                   for u in by_model.values()) / 1e6
 
     def _estimate(self) -> float:
         p = self.prices.get(self.model)
@@ -72,7 +89,11 @@ class ClaudeCode:
         return as_json({"flags": self._flags(role), "env": self.env(role)})
 
     def env(self, role: Role) -> dict[str, str]:
-        return {"ANTHROPIC_BASE_URL": backend_url(role).removesuffix("/v1"),
+        base, extra = backend_url(role).removesuffix("/v1"), {}
+        if not is_anthropic(role.model):
+            base = pinned_url(role).removesuffix("/v1")
+            extra = {f"ANTHROPIC_DEFAULT_{tier}_MODEL": role.model for tier in ("HAIKU", "SONNET", "OPUS")}
+        return {"ANTHROPIC_BASE_URL": base, **extra,
                 "ANTHROPIC_AUTH_TOKEN": DUMMY_KEY, "ANTHROPIC_API_KEY": "",
                 "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
 

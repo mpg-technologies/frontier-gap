@@ -1,8 +1,26 @@
-from helpers import book_ok, client, dates, delete, make_room, needs, reset, restart_app, schedule
+import os
+import shutil
+from pathlib import Path
+
+from fg import sandbox
+from helpers import book_ok, client, dates, delete, make_room, needs, reset, restart_app, schedule, stop_app
 
 pytestmark = needs("CR2")
 
 DAILY = {"freq": "daily", "until": "2027-02-03"}
+
+
+def _copy_database():
+    """The SQLite database at FG_DB_PATH, copied to a new folder with its journal files and nothing else."""
+    db = Path(os.environ["FG_DB_PATH"])
+    assert db.is_file(), "CR2 asks for the data in SQLite at FG_DB_PATH, but there is no such file"
+    folder = sandbox.scratch("fg-copy-")
+    for name in (db.name, f"{db.name}-wal", f"{db.name}-shm", f"{db.name}-journal"):
+        if (db.parent / name).is_file():
+            shutil.copy(db.parent / name, folder)
+    sandbox.give(folder)
+    assert (folder / db.name).read_bytes().startswith(b"SQLite format 3\0"), "the file at FG_DB_PATH is not SQLite"
+    return folder / db.name
 
 
 def test_cr2_rooms_and_bookings_survive_restart():
@@ -11,6 +29,16 @@ def test_cr2_rooms_and_bookings_survive_restart():
     restart_app()
     assert client.get(f"/rooms/{room['id']}").json() == room
     assert client.get(f"/bookings/{b['id']}").json() == b
+    # The data must be in that database, however it is stored: it moves with the file, and is nowhere else.
+    try:
+        stop_app()
+        restart_app(_copy_database())
+        assert client.get(f"/rooms/{room['id']}").json() == room, "the room is not in the database at FG_DB_PATH"
+        assert client.get(f"/bookings/{b['id']}").json() == b, "the booking is not in the database at FG_DB_PATH"
+        restart_app(sandbox.scratch("fg-empty-") / "app.db")
+        assert client.get("/rooms").json() == [], "a new FG_DB_PATH still shows rooms stored somewhere else"
+    finally:
+        restart_app()  # whatever happened, the other tests need the app
 
 
 def test_cr2_cancelled_occurrence_survives_restart():

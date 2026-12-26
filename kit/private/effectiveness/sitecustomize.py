@@ -2,7 +2,8 @@
 
 Python loads this in every process of a probe run (PYTHONPATH), so it also reaches tests that restart only the
 storage layer or a real server process. Those never touch the FastAPI objects probes.py watches. It does nothing
-unless FG_DB_AUDIT names a file; each event is one line there.
+unless FG_DB_AUDIT names a file; each event is one line there, with the test that was running (a server process
+inherits it from the test that started it).
 
   used      app code opened a database while constructing something (a store, the app)
   unknown   ... after a restart, and a table no fault names already held rows
@@ -12,6 +13,7 @@ unless FG_DB_AUDIT names a file; each event is one line there.
 A store built for every request reopens the file all the time without any restart. So each file has an owner: the app
 that serves requests from it. Only a new owner, or an opening outside requests (start-up, a test), is a restart.
 """
+import json
 import os
 import sqlite3
 import sys
@@ -81,7 +83,8 @@ def _install(audit, root, fault):
 
     def note(event):
         with open(audit, "a") as f:
-            f.write(event + "\n")
+            # pytest writes "tests/test_a.py::test_x (call)"
+            f.write(json.dumps({"event": event, "test": os.environ.get("PYTEST_CURRENT_TEST", "").rpartition(" (")[0]}) + "\n")
 
     def connect(*args, **kwargs):
         conn = real(*args, **kwargs)

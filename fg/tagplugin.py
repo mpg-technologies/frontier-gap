@@ -35,7 +35,9 @@ def pytest_collection_modifyitems(items):
         tags = [m.args[0] for m in item.iter_markers("tag")]
         if not any(t.startswith(("ambiguity:", "cr:")) for t in tags):
             tags.append("base")
-        _results.setdefault(item.nodeid, {"outcome": "collected", "tags": []})["tags"] = tags
+        # Tests of changes not made yet never count, even when the app hangs before pytest gets to skip them.
+        skipped = any(m.args and m.args[0] is True for m in item.iter_markers("skipif"))
+        _results[item.nodeid] = {"outcome": "skipped" if skipped else "collected", "tags": tags}
     _save()
 
 

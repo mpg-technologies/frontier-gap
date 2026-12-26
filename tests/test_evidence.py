@@ -158,7 +158,7 @@ def _podman(monkeypatch, result, returncode=1):
 
 def test_a_broken_app_is_replayed_as_broken_not_as_an_error(tmp_path, monkeypatch):
     root = _workspace(tmp_path)
-    monkeypatch.setattr(evidence, "package_args", lambda *a: [])
+    monkeypatch.setattr(evidence, "package_args", lambda *a, **k: [])
     _podman(monkeypatch, {"ok": False, "app_fault": True, "infrastructure": False, "startup_error": "no start"})
     assert evidence.replay(root) == {"acceptance": "complete"}
     assert json.loads((root / "acceptance-replay/CR3.json").read_text())["app_fault"]
@@ -166,18 +166,18 @@ def test_a_broken_app_is_replayed_as_broken_not_as_an_error(tmp_path, monkeypatc
 
 def test_a_scorer_fault_is_never_saved_as_a_replay(tmp_path, monkeypatch):
     root = _workspace(tmp_path)
-    monkeypatch.setattr(evidence, "package_args", lambda *a: [])
+    monkeypatch.setattr(evidence, "package_args", lambda *a, **k: [])
     _podman(monkeypatch, {"ok": False, "app_fault": False, "infrastructure": True, "startup_error": "no network"})
     with pytest.raises(RuntimeError, match="no network"):
         evidence.replay(root)
-    assert not (root / "acceptance-replay").exists()
+    assert [p.name for p in (root / "acceptance-replay").iterdir()] == ["PENDING"]
 
 
 def test_impossible_requirements_count_against_the_project(tmp_path, monkeypatch):
     from fg.packages import RequirementsUnsatisfiable
     root = _workspace(tmp_path)
 
-    def impossible(*a):
+    def impossible(*a, **k):
         raise RequirementsUnsatisfiable("no version of fastapi==99.0")
     monkeypatch.setattr(evidence, "package_args", impossible)
     seen = _podman(monkeypatch, {"outcomes": {}, "features": [], "calls": 0, "errors": 0}, 0)
@@ -210,4 +210,94 @@ def test_the_card_names_the_images_it_was_measured_with(run):
     path = run / "meta.yaml"
     path.write_text(yaml.safe_dump({**yaml.safe_load(path.read_text()),
                                     "scorer_images": {"score-build": "s:2", "CR1": "s:1"}}))
-    assert score(run)["images"] == {"evidence": "abc", "scorer": "s:1, s:2"}
+    card = score(run)
+    assert card["images"] == {"evidence": "abc", "score-build": "s:2", "CR1": "s:1"}
+    assert card["unrecorded_images"] == ["CR2", "CR3", "CR4", "CR5", "review-final"]
+
+
+def test_only_fault_probes_need_the_scorers_test_tools(tmp_path, monkeypatch):
+    root, asked = _workspace(tmp_path), []
+    monkeypatch.setattr(evidence, "package_args", lambda *a, tools=True: asked.append(tools) or [])
+    _podman(monkeypatch, {"ok": True, "app_fault": False, "outcomes": {}, "features": []}, 0)
+    evidence.replay(root)
+    assert asked == [False] * 5
+    evidence.measure(root, "CR1", "image-1", "probe")
+    assert asked[5:] == [True]
+
+
+def _replayable(tmp_path, monkeypatch, result):
+    """A finished run of batch b1 whose replay gives ``result``."""
+    root = _workspace(tmp_path)
+    (root / "state.json").write_text(json.dumps({"done": True, "batch": "b1"}))
+    (root / "scorecard.json").write_text('{"status": "scored"}')
+    monkeypatch.setattr(evidence, "package_args", lambda *a, **k: [])
+    return root, _podman(monkeypatch, result, 0)
+
+
+def _needs_scoring(root, tmp_path, monkeypatch):
+    from fg import batches
+    monkeypatch.setattr(batches, "_run_dirs", lambda d: [root])
+    return batches.unscored(tmp_path, {"name": "b1", "combos": ["x"]}) == [root]
+
+
+def test_an_interrupted_replay_needs_scoring_until_it_is_complete(tmp_path, monkeypatch):
+    root, _ = _replayable(tmp_path, monkeypatch, {"ok": True, "app_fault": False})
+    whole = evidence._replay_one
+
+    def stop(app, i, *rest):
+        if i == 3:
+            raise KeyboardInterrupt
+        return whole(app, i, *rest)
+    monkeypatch.setattr(evidence, "_replay_one", stop)
+    with pytest.raises(KeyboardInterrupt):
+        evidence.replay(root)
+    assert _needs_scoring(root, tmp_path, monkeypatch)
+    monkeypatch.setattr(evidence, "_replay_one", whole)
+    evidence.replay(root)
+    assert not _needs_scoring(root, tmp_path, monkeypatch)
+    evidence.replay(root)  # everything is saved: no marker is left behind
+    assert not _needs_scoring(root, tmp_path, monkeypatch)
+
+
+def _finished(tmp_path, n, card='{"entry_bar": true}', **files):
+    d = tmp_path / "runs/x" / str(n)
+    (d / "workspace").mkdir(parents=True)
+    (d / "state.json").write_text('{"done": true, "batch": "b1"}')
+    if card:
+        (d / "card.json").write_text(card)
+    for name, text in files.items():
+        (d / f"{name}.yaml").write_text(text)
+    return d
+
+
+def test_a_run_a_person_rejected_is_not_measured(tmp_path, monkeypatch):
+    good, bad = _finished(tmp_path, 1), _finished(tmp_path, 2, review="invalid: stopped by hand\n")
+    seen = []
+    monkeypatch.setattr(evidence, "collect", lambda d, c: seen.append(d) or {})
+    assert evidence.batch(tmp_path / "runs", 1) == 0 and seen == [good]
+    (good / "review.yaml").write_text("invalid: also stopped\n")
+    assert evidence.batch(tmp_path / "runs", 1) == 0 and evidence.batch(tmp_path / "runs", 1, name="b1") == 0
+    assert seen == [good]
+    assert evidence.batch(bad, 1) == 0 and seen == [good]
+
+
+def test_a_finished_run_without_any_card_is_measured_and_gets_one(tmp_path, monkeypatch):
+    d = _finished(tmp_path, 1, card=None)
+    monkeypatch.setattr("fg.score.score", lambda root: {"entry_bar": True})
+    monkeypatch.setattr("fg.scoring.score", lambda root: {"status": "scored"})
+    monkeypatch.setattr(evidence, "collect", lambda *a: {})
+    assert evidence.batch(tmp_path / "runs", 1) == 0
+    assert json.loads((d / "scorecard.json").read_text())["status"] == "scored"
+
+
+def test_only_the_runs_of_this_batch_that_count_are_read(tmp_path, monkeypatch):
+    """A damaged run that is rejected or belongs to another batch must not stop this one."""
+    good = _finished(tmp_path, 1)
+    bad = _finished(tmp_path, 2, card=None, review="invalid: damaged\n")
+    other = _finished(tmp_path, 3, card=None)
+    (other / "state.json").write_text('{"done": true, "batch": "b2"}')
+    for d in (bad, other):
+        (d / "tests.json").write_text("{broken")
+    seen = []
+    monkeypatch.setattr(evidence, "collect", lambda d, c: seen.append(d) or {})
+    assert evidence.batch(tmp_path / "runs", 1, name="b1") == 0 and seen == [good]

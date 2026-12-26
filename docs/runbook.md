@@ -164,7 +164,11 @@ steps, in order: `design`, `build`, `score-build`, `CR1` to `CR5`, `review`, `re
 
 **Which model served it.** `meta.yaml` records `served_by` (per session, the upstream OpenRouter reports for a
 sample of its generations, looked up from the host at the end of the run) and `served_mismatch` (sessions served
-by anything other than their role's pin). `unconfirmed` means the lookup did not answer in time.
+by anything other than their role's pin). `unconfirmed` means the lookup did not answer in time:
+that alone does not exclude the run, and `fg compare` names it under "Not verified".
+
+**After a scoring change.** `fg evidence` keeps results saved for the same commit, image and tests, even if other scorer code
+changed since. Scoring a run from an older version of the kit this way is not supported: start a new run.
 
 **The code after the change requests.** `review-final` measures the code as it stands after CR5: the static
 checks (`quality-final.json`) and a second blind review in a fresh reviewer session, with the same rubrics and no

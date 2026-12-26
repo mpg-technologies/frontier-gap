@@ -2,6 +2,7 @@
 
 Run before paid runs and after any change to the kit. No model is called.
 """
+import importlib.util
 import json
 import shutil
 import subprocess
@@ -67,14 +68,21 @@ def _run(connection, app: Path, mounts: list[str], command: list[str], options=(
 KIT_MOUNTS = [f"{ROOT}/fg:/kit/fg:ro", f"{ROOT}/kit:/kit/kit:ro"]
 
 
+def faults() -> list[str]:
+    """Every fault the probe injects."""
+    spec = importlib.util.spec_from_file_location("fg_probes", PROBE / "probes.py")
+    probes = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(probes)
+    return [name for names in probes.FAULTS.values() for name in names]
+
+
 def evidence_problem(result: dict, expect: dict, other: str = "caught") -> str | None:
-    """``other``: what every fault not named in ``expect`` must be."""
-    wrong = {k: v for k, v in result["outcomes"].items() if v != expect.get(k, other)}
-    missing = set(expect) - set(result["outcomes"])
-    if wrong or missing:
-        return ", ".join([*(f"{k} is {v}, expected {expect.get(k, other)}" for k, v in sorted(wrong.items())),
-                          *(f"{k} not reported" for k in sorted(missing))])
-    return None
+    """What differs from the 16 known outcomes. ``other``: what every fault not named in ``expect`` must be."""
+    seen, known = result["outcomes"], set(faults())
+    problems = [*(f"{k} is {v}, expected {expect.get(k, other)}" for k, v in sorted(seen.items()) if v != expect.get(k, other)),
+                *(f"{k} not reported" for k in sorted(known - set(seen))),
+                *(f"{k} is not a known fault" for k in sorted(set(seen) - known))]
+    return ", ".join(problems) or None
 
 
 def mutation_problem(results: list[dict]) -> str | None:

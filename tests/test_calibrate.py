@@ -12,10 +12,13 @@ def test_cases_exist_and_name_real_faults(tmp_path):
 
 
 def test_problems_are_reported():
-    ok = {"outcomes": {"a": "caught", "b": "unexercised"}}
-    assert calibrate.evidence_problem(ok, {"b": "unexercised"}) is None
-    assert "b is unexercised, expected caught" in calibrate.evidence_problem(ok, {})
-    assert "c not reported" in calibrate.evidence_problem(ok, {"b": "unexercised", "c": "caught"})
+    ok = {"outcomes": {**dict.fromkeys(calibrate.faults(), "caught"), "overlap": "unexercised"}}
+    assert len(ok["outcomes"]) == 16 and calibrate.evidence_problem(ok, {"overlap": "unexercised"}) is None
+    assert "overlap is unexercised, expected caught" in calibrate.evidence_problem(ok, {})
+    assert "capacity not reported" in calibrate.evidence_problem({"outcomes": {}}, {})
+    assert "cancel not reported" in calibrate.evidence_problem({"outcomes": {"capacity": "caught"}}, {})
+    assert "extra is not a known fault" in calibrate.evidence_problem(
+        {"outcomes": {**dict.fromkeys(calibrate.faults(), "caught"), "extra": "caught"}}, {})
     one = {"score": 50.0, "reason": None, "survivors": [{"where": "m:f", "line": 1, "kind": "compare"}]}
     assert calibrate.mutation_problem([one, one]) is None
     assert "differs" in calibrate.mutation_problem([one, {**one, "survivors": []}])

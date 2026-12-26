@@ -1,6 +1,5 @@
 """What docs/superpowers/specs/2026-12-26-trustworthy-scoring-design.md says about a run's outcome and about comparing
-runs, as tests. Each outcome case breaks a good run in one way. The spec's other findings are tested beside their code.
-A rule the kit does not keep yet is marked with its finding; the fix deletes the mark."""
+runs, as tests. Each outcome case breaks a good run in one way. The spec's other findings are tested beside their code."""
 import json
 import os
 import subprocess
@@ -19,11 +18,6 @@ from test_scoring import DEAD, _break, _evidence, run  # noqa: F401
 
 VALID = "def total(prices):\n    return sum(prices)\n"
 UNPARSABLE = "def total(:\n    pass\n"
-
-
-def broken_today(finding: str):
-    """Strict: once the finding is fixed, a mark left behind fails the suite."""
-    return pytest.mark.xfail(strict=True, reason=finding)
 
 
 def _scored(run):
@@ -145,11 +139,10 @@ ZERO_QUALITY = {"status": "scored", "final_quality": 0}
     pytest.param(build_dead, {"status": "below gate"}, id="build_dead"),
     pytest.param(build_scorer_failed, {"status": "incomplete"}, id="build_scorer_failed"),
     pytest.param(build_cause_unclear, {"status": "incomplete"}, id="build_cause_unclear"),
-    pytest.param(build_hangs, {"status": "below gate", "build_tests": 82}, id="build_hangs", marks=broken_today("F5")),
+    pytest.param(build_hangs, {"status": "below gate", "build_tests": 82}, id="build_hangs"),
     *[pytest.param(change_kills_app(cr), {"status": "scored", "loses_points": True}, id=f"change_kills_app-{cr}")
       for cr in CRS],
-    pytest.param(change_hangs_app, {"status": "scored", "cr3_correctness": 0}, id="change_hangs_app",
-                 marks=broken_today("F11")),
+    pytest.param(change_hangs_app, {"status": "scored", "cr3_correctness": 0}, id="change_hangs_app"),
     pytest.param(final_code({"app.py": UNPARSABLE}), ZERO_QUALITY, id="only_file_unparsable"),
     pytest.param(final_code({"app.py": UNPARSABLE, "prices.py": VALID}), ZERO_QUALITY, id="one_file_unparsable"),
     pytest.param(final_code({"README.md": "# App\n"}), ZERO_QUALITY, id="no_source_left"),
@@ -165,7 +158,6 @@ def test_outcome(run, case, expected, monkeypatch):
     assert {k: seen[k] for k in expected} == expected, score(run).get("reason")
 
 
-@broken_today("F1")
 def test_an_unreliable_combination_is_never_declared_better(run):
     good = _scored(run)
     a = [dict(good, combo="A", run=i, total=t, v1=t) for i, t in enumerate((94.0, 96.0))]
@@ -175,7 +167,6 @@ def test_an_unreliable_combination_is_never_declared_better(run):
     assert "-52.0" in row and "inconclusive" in row
 
 
-@broken_today("F8")
 def test_every_table_agrees_that_a_run_is_scored(run):
     md = comparison([dict(_scored(run), v1=None)])
     assert "| 1/1 |" in md and "incomplete" not in md.split("## Individual attempts")[1]

@@ -35,10 +35,21 @@ def crashed_steps(meta: dict) -> dict[str, str]:
             if isinstance(m, dict) and m.get("outcome") == "crashed"}
 
 
+def _meta(run_dir: Path) -> dict:
+    path = Path(run_dir) / "meta.yaml"
+    return (yaml.safe_load(path.read_text()) if path.is_file() else None) or {}
+
+
+def unconfirmed_sessions(run_dir: Path) -> list[str] | None:
+    """Sessions whose provider lookup got no answer, or None when the run recorded no lookups. A missing
+    answer says nothing about who served the model, so this is reported, not held against the run."""
+    served = _meta(run_dir).get("served_by")
+    return sorted(name for name, by in served.items() if by == "unconfirmed") if served else None
+
+
 def invalid_reason(run_dir: Path) -> str | None:
     """Why this run must not be scored, or None."""
-    path = Path(run_dir) / "meta.yaml"
-    meta = (yaml.safe_load(path.read_text()) if path.is_file() else None) or {}
+    meta = _meta(run_dir)
     review = read_review(run_dir)
     if "invalid" in review:
         return review["invalid"]

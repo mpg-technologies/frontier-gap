@@ -3,7 +3,7 @@ import json
 import pytest
 
 from fg.cli import main
-from fg.compare import comparison
+from fg.compare import comparison, verdict
 from fg.scoring import CRS, score
 from test_score import make_run
 
@@ -38,10 +38,13 @@ def test_profiles_and_defaults(run, capsys):
         "maintenance_tests": dict.fromkeys(CRS, 60), "common_faults": 50, "regression_tests": 0}))
     assert score(run)["total"] == 93.2
     assert score(run, historical=True)["total"] == 98
-    (run / "card.json").write_text(json.dumps(original))
-    assert main(["compare", str(run.parent.parent), "--historical"]) == 0
+    import shutil
+    saved = run.parent / "runs/x/1"  # a folder of its own: compare reads every finished run below it
+    shutil.copytree(run, saved)
+    (saved / "card.json").write_text(json.dumps(original))
+    assert main(["compare", str(run.parent / "runs"), "--historical"]) == 0
     assert "100.00 | 98.00" in capsys.readouterr().out
-    assert json.loads((run / "card.json").read_text()) == original
+    assert json.loads((saved / "card.json").read_text()) == original
 
 
 @pytest.mark.parametrize("tag", ["base", "cr:CR1", "ambiguity:A2"])
@@ -69,7 +72,7 @@ def test_gate_and_missing_measurements(run):
     path.write_text(json.dumps(h))
     c = score(run, historical=True)
     assert c["status"] == "below gate" and c["total"] is None
-    assert "0/1 | 1 | 0" in comparison([c])
+    assert "| 1 | 0/1 | 1 | 0 | 0 | 0.0 |" in comparison([c])
 
 
 def test_final_quality_and_test_proxy(run):
@@ -138,6 +141,32 @@ def test_wrong_provider_is_invalid(run):
     assert score(run)["status"] == "invalid"
 
 
+def test_sessions_whose_provider_is_unconfirmed_are_named_not_rejected(run):
+    _evidence(run)
+    _meta(run, served_mismatch=[], served_by={"build": ["DeepInfra"], "CR2": "unconfirmed", "CR1": "unconfirmed",
+                                              "design": "configured:ollama"})
+    card = score(run)
+    assert card["status"] == "scored" and card["unconfirmed"] == ["CR1", "CR2"]
+    assert f"{card['combo']} run {card['run']}: provider unconfirmed for CR1, CR2" in comparison([card])
+
+
+def test_an_excluded_run_with_an_unconfirmed_session_is_not_said_to_count(run):
+    _evidence(run)
+    _meta(run, served_mismatch=["build"], served_by={"build": ["Other"], "CR2": "unconfirmed"})
+    md = comparison([score(run)])
+    assert "(invalid): served by the wrong provider" in md and "provider unconfirmed for CR2" in md
+    assert "These runs count" not in md and "That alone does not exclude a run" in md
+
+
+def test_a_run_that_recorded_no_providers_says_so(run):
+    _evidence(run)
+    card = score(run)
+    assert card["unconfirmed"] is None and "provider not recorded" in comparison([card])
+    _meta(run, served_by={"build": ["DeepInfra"]})
+    card = score(run)
+    assert card["unconfirmed"] == [] and "provider" not in comparison([card]).split("## Not verified")[1].split("- ", 1)[1]
+
+
 def test_failing_own_tests_are_unmeasured_not_zero(run):
     _evidence(run)
     path = run / "mutation.json"
@@ -151,15 +180,71 @@ def test_failing_own_tests_are_unmeasured_not_zero(run):
     assert score(run)["test_strength"]["mutation"] == 0
 
 
+def _cards(card, **totals):
+    """One card per total and combination; a total of None is a build below the gate."""
+    return [dict(card, combo=combo, run=i, total=t, v1=t, status="below gate" if t is None else "scored")
+            for combo, ts in totals.items() for i, t in enumerate(ts, 1)]
+
+
+def _row(md, start):
+    return next(line for line in md.splitlines() if line.startswith(start))
+
+
 def test_comparison_names_no_winner_within_noise(run):
     _evidence(run)
-    card = score(run)
-    cards = [dict(card, combo=c, run=i, total=t) for c, ts in
-             {"a": [88, 89, 90], "b": [87.5, 88.5, 89.5], "c": [80, 81, 82], "d": [70]}.items()
-             for i, t in enumerate(ts)]
+    md = comparison(_cards(score(run), a=[88, 89, 90], b=[87.5, 88.5, 89.5], c=[80, 81, 82], d=[70]))
+    assert "| a vs b | +0.5 | 2.3 | inconclusive |" in md and "| a vs c | +8.0 | 2.3 | different |" in md
+    assert "| a vs d | +19.0 | — | inconclusive |" in md
+
+
+def test_margins_come_from_the_two_combinations_compared():
+    medium, high = [89.0, 87.7, 84.2, 84.4, 86.6], [88.3, 89.2, 87.3, 88.1, 87.3]
+    gap, margin, word = verdict(high, medium)
+    assert (round(gap, 2), round(margin, 2), word) == (1.66, 2.56, "inconclusive")
+
+
+def test_a_clear_gap_is_different():
+    assert verdict([90, 91, 90, 91, 90], [80, 81, 80, 81, 80])[2] == "different"
+
+
+@pytest.mark.parametrize("a,b", [([0, 0, 0], [0, 0, 0]), ([90, 90], [80, 80]), ([90], [80, 81])])
+def test_no_certainty_without_spread_or_repeats(a, b):
+    assert verdict(a, b)[1:] == (None, "inconclusive")
+
+
+def test_one_side_without_spread_still_has_a_margin():
+    _, margin, word = verdict([90, 90], [80, 81])  # rounding can put the degrees of freedom just below 1
+    assert margin == pytest.approx(6.355) and word == "different"
+
+
+def test_other_combinations_do_not_change_a_verdict(run):
+    _evidence(run)
+    card, pair = score(run), {"a": [88, 89, 90], "b": [87.5, 88.5, 89.5]}
+    alone, beside = (comparison(_cards(card, **pair, **more)) for more in ({}, {"c": [95, None, None, 60]}))
+    assert _row(alone, "| a vs b |") == _row(beside, "| a vs b |")
+
+
+def test_a_combination_whose_builds_all_fail_is_still_compared(run):
+    _evidence(run)
+    md = comparison(_cards(score(run), a=[None, None, None], b=[89, 90, 91]))
+    assert "| a vs b | -90.0 | 2.5 | different |" in md
+    assert _row(md, "| a |").endswith("| 0.0 | — | 0.0 | 0.0 | — |")
+
+
+def test_delivery_counts_failed_builds_beside_the_score_of_successful_ones(run):
+    _evidence(run)
+    md = comparison(_cards(score(run), a=[94, 96, None, None, None]))
+    assert "| a | 5 | 2/5 | 3 | 0 | 0 | 38.0 | 64.7 | 0.0 | 96.0 | 95.0 |" in md
+
+
+def test_invalid_and_incomplete_runs_have_their_own_columns(run):
+    _evidence(run)
+    cards = _cards(score(run), a=[90, 91, 92, 93])
+    cards[1].update(status="invalid", total=None, reason="wrong provider")
+    cards[2].update(status="incomplete", total=None, reason="no evidence")
     md = comparison(cards)
-    assert "| a vs b | +0.5 | 2.0 | tie |" in md and "| a vs c | +8.0 | 2.0 | different |" in md
-    assert "| a vs d | +19.0 | — | not enough runs |" in md
+    assert "| a | 4 | 2/4 | 0 | 1 | 1 | 91.5 |" in md  # neither counts as zero
+    assert "a run 2 (invalid): wrong provider" in md
 
 
 def test_task_versions_are_never_compared(run, tmp_path, capsys):
@@ -193,10 +278,10 @@ def test_batches_are_compared_or_combined(run, tmp_path, capsys):
     def out(*args):
         assert main([*base, *args]) == 0
         return capsys.readouterr().out
-    assert "| frontier | 5/5 |" in out()
-    assert "| frontier | 2/2 |" in out("--batch", "a")
+    assert "| frontier | 5 | 5/5 |" in out()
+    assert "| frontier | 2 | 2/2 |" in out("--batch", "a")
     both = out("--batch", "a", "--batch", "b")
-    assert "| frontier [a] | 2/2 |" in both and "| frontier [a] vs frontier [b] | +0.0 | 0.0 | tie |" in both
+    assert "| frontier [a] | 2 | 2/2 |" in both and "| frontier [a] vs frontier [b] | +0.0 | — | inconclusive |" in both
     assert "frontier [earlier]" in out("--by-batch")
     assert main([*base, "--batch", "c"]) == 2 and "no scored runs" in capsys.readouterr().err
 
@@ -215,7 +300,7 @@ def test_a_build_that_never_starts_counts_as_zero(run):
     (run / "tests.json").write_text(json.dumps(DEAD))
     card = score(run)
     assert card["status"] == "below gate" and "did not become healthy" in card["reason"]
-    assert "0/1 | 1 | 0" in comparison([card])
+    assert "| 1 | 0/1 | 1 | 0 | 0 | 0.0 |" in comparison([card])
 
 
 def test_an_app_broken_by_one_change_loses_that_stage(run):
@@ -229,7 +314,7 @@ def test_an_app_broken_by_one_change_loses_that_stage(run):
     assert card["stages"]["CR4"]["regression_avoidance"] == 100  # repaired by the next change
     assert card["maintenance"]["change_correctness"] == card["maintenance"]["regression_avoidance"] == 80
     assert card["areas"]["correctness"] == 100 and card["total"] < whole["total"]
-    assert "1/1 | 0 | 0" in comparison([card])
+    assert "| 1 | 1/1 | 0 | 0 | 0 |" in comparison([card])
 
 
 def test_an_app_left_broken_loses_its_final_marks_too(run):
@@ -260,7 +345,7 @@ def test_an_unexplained_failure_is_still_not_a_low_score(run):
     assert score(run)["status"] == "incomplete"
 
 
-@pytest.mark.parametrize("name", ["evidence", "acceptance", "scorer"])
+@pytest.mark.parametrize("name", ["evidence", "acceptance", "score-build", "CR1", "review-final"])
 def test_runs_scored_in_different_images_are_not_compared(run, name):
     _evidence(run)
     card = score(run)
@@ -269,3 +354,76 @@ def test_runs_scored_in_different_images_are_not_compared(run, name):
         comparison([a, b])
     comparison([a, {**b, "images": {}}])  # older runs did not record it
     comparison([a, {**b, "status": "incomplete", "total": None}])
+    if name == "score-build":  # a build below the gate counts as zero, so its image matters too
+        with pytest.raises(ValueError, match="different score-build images"):
+            comparison([a, {**b, "status": "below gate", "total": None}])
+
+
+def test_swapped_images_are_different(run):
+    _evidence(run)
+    card = score(run)
+    with pytest.raises(ValueError, match="different"):
+        comparison([{**card, "run": "1", "images": {"score-build": "a", "CR1": "b"}},
+                    {**card, "run": "2", "images": {"score-build": "b", "CR1": "a"}}])
+
+
+def test_unrecorded_images_are_named_in_the_report(run):
+    _evidence(run)
+    card = score(run)
+    assert "score-build" in card["unrecorded_images"] and "CR1" in card["unrecorded_images"]
+    md = comparison([card]).split("## Not verified")[1]
+    assert "image not recorded for score-build, CR1" in md and f"{card['combo']} run {card['run']}" in md
+    images = dict.fromkeys(["score-build", *CRS, "review-final"], "s:1")
+    _meta(run, scorer_images=images, served_by={"build": ["DeepInfra"]})
+    card = score(run)
+    assert card["images"] == images
+    # this older evidence never recorded an image of its own
+    assert card["unrecorded_images"] == ["evidence"]
+
+
+def test_a_build_below_the_gate_names_its_image(run):
+    (run / "tests.json").write_text(json.dumps(DEAD))
+    _meta(run, scorer_images={"score-build": "s:1"})
+    card = score(run)
+    assert card["status"] == "below gate" and card["images"] == {"score-build": "s:1"} and card["unrecorded_images"] == []
+
+
+def test_a_finished_run_without_a_card_is_still_compared(run, capsys):
+    import shutil
+    saved = run.parent / "runs/x/1"
+    shutil.copytree(run, saved)
+    (saved / "state.json").write_text('{"done": true}')
+    assert not (saved / "card.json").exists()
+    assert main(["compare", str(run.parent / "runs"), "--historical"]) == 0
+    assert "| 1 | 1/1 |" in capsys.readouterr().out
+    (saved / "state.json").write_text('{"done": false}')
+    assert main(["compare", str(run.parent / "runs"), "--historical"]) == 2
+
+
+def test_an_unfinished_replay_is_not_scored(run, monkeypatch):
+    _evidence(run)
+    for cr in CRS:
+        f = json.loads((run / f"footprint-{cr}.json").read_text())["hidden"]
+        (run / "acceptance-replay").mkdir(exist_ok=True)
+        (run / f"acceptance-replay/{cr}.json").write_text(json.dumps(
+            {**f, "identity": {"suite": "s", "image": "i", "commit": "c"}}))
+    (run / "acceptance-replay/PENDING").touch()
+    card = score(run, replay=True)
+    assert card["status"] == "incomplete" and "fg evidence" in card["reason"] and "not finished" in card["reason"]
+    assert score(run)["status"] == "scored"  # the other profiles do not use the replay
+
+
+@pytest.mark.parametrize("meta", [None, "", "combo: null\n"])
+def test_a_finished_run_without_its_records_is_named_as_incomplete(run, capsys, meta):
+    import shutil
+    root = run.parent / "runs"
+    shutil.copytree(run, root / "x/1")
+    for folder in ("other/1", "x/2"):
+        (root / folder).mkdir(parents=True)
+        (root / folder / "state.json").write_text('{"done": true}')
+        if meta is not None:
+            (root / folder / "meta.yaml").write_text(meta)
+    (root / "x/1/state.json").write_text('{"done": true}')
+    assert main(["compare", str(root), "--historical"]) == 1
+    out = capsys.readouterr().out
+    assert "- other run 1 (incomplete): missing" in out and "- x run 2 (incomplete): missing" in out

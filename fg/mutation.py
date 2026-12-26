@@ -8,6 +8,7 @@ import ast
 import shutil
 import subprocess
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,14 +16,14 @@ from pathlib import Path
 from fg import sandbox
 from fg.quality import source_files
 from fg.runner import VENV, _uv, ensure_venv, safe_env, staged
-from fg.source import parse
+from fg.source import loads, parse, plain
 
 SWAP = {ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE, ast.GtE: ast.Gt, ast.Eq: ast.NotEq, ast.NotEq: ast.Eq,
         ast.In: ast.NotIn, ast.NotIn: ast.In, ast.Is: ast.IsNot, ast.IsNot: ast.Is,
         ast.Add: ast.Sub, ast.Sub: ast.Add, ast.Mult: ast.FloorDiv, ast.FloorDiv: ast.Mult, ast.Mod: ast.FloorDiv,
         ast.And: ast.Or, ast.Or: ast.And}
 MAX_MUTANTS = 80
-MAX_CRASHED = 0.05  # share of mutants that may go unmeasured
+MAX_UNMEASURED = 0.05  # share of mutants that may go unmeasured
 TEST_DEPS = ["pytest", "httpx"]
 
 
@@ -120,6 +121,10 @@ class TestsCrashed(Exception):
     """The test process died (out of memory, say) without saying what failed."""
 
 
+class TestsTimedOut(Exception):
+    """The tests did not finish in time: the mutant may hang, or the machine may be slow."""
+
+
 def _pytest(python: Path, cwd: Path, timeout_s: float) -> list[str]:
     """What failed; empty when the tests pass."""
     try:
@@ -127,7 +132,7 @@ def _pytest(python: Path, cwd: Path, timeout_s: float) -> list[str]:
                              capture_output=True, text=True, errors="replace", timeout=timeout_s, env=_test_env(),
                              **sandbox.as_agent())
     except subprocess.TimeoutExpired:
-        return ["timed out"]
+        raise TestsTimedOut(f"the tests did not finish in {timeout_s:.0f} seconds") from None
     if run.returncode == 0:
         return []
     unloadable = run.returncode in (2, 4) and any(
@@ -138,24 +143,43 @@ def _pytest(python: Path, cwd: Path, timeout_s: float) -> list[str]:
         f"pytest exited {run.returncode}"]
 
 
-def _caught(python: Path, cwd: Path, timeout_s: float) -> bool | None:
-    """Whether the tests notice a mutant; None if their process crashed twice, which shows nothing either way."""
-    for _ in range(2):
+def mutant_limit(baseline_s: float, timeout_s: float, mutants: int, workers: int) -> float:
+    """Seconds for one mutant's test run: far more than the unchanged code needed."""
+    return max(30.0, 10 * baseline_s, timeout_s / max(1, mutants) * workers)
+
+
+def _caught(python: Path, copy: Path, limit_s: float, file: str, mutated: bytes, original: bytes) -> bool | None:
+    """Whether the tests notice a mutant; None if two runs showed nothing either way. A mutant that hangs twice is
+    noticed only if the original code still finishes under the same limit: otherwise the machine is slow, not the mutant."""
+    try:
+        _replace(copy, file, mutated)
+        timeouts = 0
+        for _ in range(2):
+            try:
+                return bool(_pytest(python, copy, limit_s))
+            except TestsCrashed:
+                pass
+            except TestsTimedOut:
+                timeouts += 1
+        if timeouts < 2:
+            return None
+        _replace(copy, file, original)
         try:
-            return bool(_pytest(python, cwd, timeout_s))
-        except TestsCrashed:
-            pass
-    return None
+            return None if _pytest(python, copy, limit_s) else True
+        except (TestsCrashed, TestsTimedOut):
+            return None
+    finally:
+        _replace(copy, file, original)
 
 
-def _replace(app_dir: Path, name: str, text: str) -> None:
+def _replace(app_dir: Path, name: str, source: bytes) -> None:
     """Write a source file. The tests may have put a link in its place, so nothing is ever written through one."""
     target = app_dir / name
     if not target.parent.resolve().is_relative_to(app_dir.resolve()):
         raise RuntimeError(f"{name} now leads outside the project")
     fd, new = tempfile.mkstemp(dir=target.parent)
-    with open(fd, "w") as f:
-        f.write(text)
+    with open(fd, "wb") as f:
+        f.write(source)
     Path(new).chmod(0o644)
     sandbox.give(Path(new))
     Path(new).replace(target)
@@ -174,7 +198,9 @@ def mutation(app_dir: Path, timeout_s: float = 900, max_mutants: int = MAX_MUTAN
 def _mutation(app_dir: Path, result: dict, timeout_s: float, max_mutants: int, workers: int) -> dict:
     python = ensure_venv(app_dir) / "bin" / "python"
     _uv("pip", "install", "--quiet", "--python", str(python), *TEST_DEPS)
-    code = {p.relative_to(app_dir).as_posix(): p.read_text() for p in source_files(app_dir)}
+    # As bytes, because Python also loads other encodings. A file it cannot load has nothing to mutate.
+    original = {p.relative_to(app_dir).as_posix(): p.read_bytes() for p in source_files(app_dir)}
+    code = {name: plain(source).decode() for name, source in original.items() if loads(source)}
     chosen = _sample(candidates(code), max_mutants)
     tmp = Path(tempfile.mkdtemp(prefix="fg-mutation-"))
     try:
@@ -186,22 +212,22 @@ def _mutation(app_dir: Path, result: dict, timeout_s: float, max_mutants: int, w
                 (copy / "run.sh").chmod(0o755)  # an older kit lost this bit, and tests start the server
             copies.append(copy)
         sandbox.give(tmp)
+        started = time.monotonic()
         try:
             failures = _pytest(python, copies[0], timeout_s)
-        except TestsCrashed as e:
+        except (TestsCrashed, TestsTimedOut) as e:
             failures = [str(e)]
         if failures:
             result["reason"] = "the workspace's own tests fail before mutation"
             result["failed_tests"] = failures
             return result
-        per_mutant = max(30.0, timeout_s / max(1, len(chosen)) * workers)
+        limit = mutant_limit(time.monotonic() - started, timeout_s, len(chosen), workers)
 
         def run(w: int) -> list[tuple[Candidate, bool | None]]:
             done = []
             for c in chosen[w::workers]:
-                _replace(copies[w], c.file, mutate_source(code[c.file], c.index))
-                done.append((c, _caught(python, copies[w], per_mutant)))
-                _replace(copies[w], c.file, code[c.file])
+                mutated = mutate_source(code[c.file], c.index).encode()
+                done.append((c, _caught(python, copies[w], limit, c.file, mutated, original[c.file])))
             return done
 
         with ThreadPoolExecutor(workers) as pool:
@@ -222,9 +248,9 @@ def _tally(result: dict, outcomes: list[tuple[Candidate, bool | None]]) -> dict:
     result["score"] = round(100 * result["killed"] / result["total"], 1) if result["total"] else None
     if crashed:
         result["unmeasured"] = crashed
-    if len(crashed) > MAX_CRASHED * len(outcomes):
+    if len(crashed) > MAX_UNMEASURED * len(outcomes):
         result["score"] = None
-        result["reason"] = f"the test process crashed on {len(crashed)} of {len(outcomes)} mutants"
+        result["reason"] = f"the test process crashed or ran out of time on {len(crashed)} of {len(outcomes)} mutants"
     elif not result["total"]:
         result["reason"] = "no mutable code found"
     return result

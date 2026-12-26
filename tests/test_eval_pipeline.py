@@ -243,7 +243,7 @@ def test_full_pipeline_happy_path(tmp_path):
     assert m["reviewer_final"]["outcome"] == "done" and m["reviewer_final"]["cost_usd"] > 0
     assert m["harness_sessions"]["review-final"] == "tid-review-final" and "rubric_final_error" not in m
     assert m["secrets_redacted"] == 0
-    assert m["scorer_images"] == dict.fromkeys(["score-build", *CRS], pipeline.steps.scorer_image())
+    assert m["scorer_images"] == dict.fromkeys(["score-build", *CRS, "review-final"], pipeline.steps.scorer_image())
     assert set(m) == {"secrets_redacted", "design", "simuser_costs", "harness_sessions", "simuser_cost_usd", "combo",
                       "run", "outcome", "cost_usd", "cost_estimated", "minutes", "interventions", "questions", "asked",
                       "late_questions", "tool_calls", "no_tools", "copy_skipped", "agent_hashes", "providers",
@@ -986,13 +986,30 @@ def test_rescoring_the_build_measures_the_build(tmp_path):
     class Look(Scorer):
         def __call__(self, args, run_dir, **kw):
             folder = Path(run_dir) / args[1].removeprefix("/run/")
-            seen[args[0]] = {p.name for p in folder.iterdir() if p.name != ".git"}
+            seen[args[-1].removeprefix("/run/")] = {p.name for p in folder.iterdir() if p.name != ".git"}
             return super().__call__(args, run_dir, **kw)
-    w.scorer = Look()
+    w.scorer, paid = Look(), len(w.sent)
     run_step(w.ctx(), "score-build")
-    assert set(seen) == {"test", "quality", "mutation"}
+    assert set(seen) == {"tests.json", "quality.json", "mutation.json", "quality-final.json"}
+    final = seen.pop("quality-final.json")  # the final code too, so that both come from the same scorer
+    assert {"app.py", "change_5.py"} <= final
     for names in seen.values():
         assert "app.py" in names and not any(n.startswith("change_") for n in names)
+    state = load_state(w.run_dir)
+    assert not state["done"] and "score" not in state["steps"]
+    assert run_pipeline(w.ctx())["done"] and len(w.sent) == paid  # only the score was left, and nobody was paid
+
+
+def test_rescoring_that_now_qualifies_runs_the_skipped_steps(tmp_path):
+    w = World(tmp_path, tests=FAIL)
+    assert run_pipeline(w.ctx())["not_scored"]
+    w.scorer.tests = PASS
+    run_step(w.ctx(), "score-build")
+    with pytest.raises(ValueError, match="CR1.*fg run"):  # scoring now would call the run done without its changes
+        run_step(w.ctx(), "score")
+    state = run_pipeline(w.ctx())
+    assert state["done"] and not state["not_scored"] and git_log(w.run_dir / "workspace") == LOG
+    assert w.messages("CR5") and w.messages("review-final")
 
 
 def test_an_unexplained_start_failure_stops_the_run_instead_of_ending_it(tmp_path):

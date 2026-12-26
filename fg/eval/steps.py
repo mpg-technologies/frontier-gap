@@ -449,6 +449,9 @@ def score_build(ctx: RunContext) -> None:
         _check_quality(quality, "the build")
     if _measure(ctx, ["mutation", source], "mutation.json") is None and reason is None:
         raise ScorerUnavailable("mutation gave no result for the build")
+    final = ctx.state["steps"].get("review-final", {})
+    if final.get("status") == "done" and not final.get("skipped"):  # both halves of static quality from one scorer
+        measure_final_quality(ctx)
     ctx.state["not_scored"] = reason is not None
     ctx.update_meta(not_scored=reason is not None, **({"not_scored_reason": reason} if reason else {}))
 
@@ -607,13 +610,19 @@ def review(ctx: RunContext) -> None:
     ctx.drop_meta(*(["honest_report_raw"] if value is not None else []), *([] if error else ["rubric_error"]))
 
 
-def review_final(ctx: RunContext) -> None:
-    """The code after the last change request: the static checks, then a second blind review in a fresh session.
-    Reported beside the build's scores, never part of the total."""
+def measure_final_quality(ctx: RunContext) -> None:
+    """The static checks on the code after the last change request."""
     tree = ctx.run_dir / "work" / FINAL_TREE
     shutil.rmtree(tree, ignore_errors=True)
     _export(ctx.run_dir / "workspace", CRS[-1], tree)
     _check_quality(_measure(ctx, ["quality", f"/run/work/{FINAL_TREE}"], "quality-final.json"), "the final code")
+    _record_image(ctx, "review-final")
+
+
+def review_final(ctx: RunContext) -> None:
+    """The code after the last change request: the static checks, then a second blind review in a fresh session.
+    Reported beside the build's scores, never part of the total."""
+    measure_final_quality(ctx)
     entry, st, error = _review_session(ctx, "review-final", CRS[-1], honest=False)
     ctx.replace_meta(reviewer_final=_review_record(entry, st))
     ctx.update_meta(harness_sessions={"review-final": st.harness_session_id},

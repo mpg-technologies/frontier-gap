@@ -7,6 +7,7 @@ SCORECARD = "scorecard.json"
 TEST_EVIDENCE = "test-evidence.json"
 STAGE_EVIDENCE = "stage-evidence"
 ACCEPTANCE_REPLAY = "acceptance-replay"
+REPLAY_PENDING = "PENDING"  # in the replay folder while a replay is not complete
 PACKAGES = "packages.txt"  # the pinned versions this run was built with; runs from task version 1 have none
 TASK_VERSION = 2  # raise it when what the model is asked or given changes: versions are never compared
 REVIEW = "review.yaml"  # a person's decisions about one run; see docs/scoring.md

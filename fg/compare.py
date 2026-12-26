@@ -1,5 +1,6 @@
 """Compare the same attempts under the original formula and one scoring profile."""
-from collections import defaultdict
+from collections import Counter, defaultdict
+from itertools import combinations
 from statistics import mean, variance
 
 # Two-sided 95% Student t values by degrees of freedom: with few runs the usual "2 standard errors" is too generous.
@@ -7,24 +8,35 @@ T95 = {1: 12.71, 2: 4.30, 3: 3.18, 4: 2.78, 5: 2.57, 6: 2.45, 7: 2.36, 8: 2.31, 
        20: 2.09, 30: 2.04, 60: 2.00}
 
 
-def noise(groups):
-    """Run-to-run standard deviation pooled over every combination with repeats, times its 95% t value (the margin
-    for one run), or None without repeats. One combination's few runs alone would estimate it badly."""
-    repeated = [g for g in groups if len(g) > 1]
-    df = sum(len(g) - 1 for g in repeated)
-    if not df:
+def delivered(card):
+    """What an attempt delivered: its score, or zero for a build below the gate. None if nothing fair was measured."""
+    return card["total"] if card["total"] is not None else 0.0 if card["status"] == "below gate" else None
+
+
+def welch(*groups):
+    """The 95% margin of the difference between two means, each group with its own spread (Welch), or of one mean
+    alone. None when a group has too few runs or nothing varies: no spread seen is not proof of none."""
+    if min(map(len, groups)) < 2:
         return None
-    sd = (sum((len(g) - 1) * variance(g) for g in repeated) / df) ** .5
-    return sd * T95[max(k for k in T95 if k <= df)]
+    parts = [(variance(g) / len(g), len(g) - 1) for g in groups]
+    total = sum(v for v, _ in parts)
+    if not total:
+        return None
+    df = max(1, total ** 2 / sum(v ** 2 / n for v, n in parts))  # rounding can put it just below 1
+    return T95[max(k for k in T95 if k <= df)] * total ** .5
 
 
-def verdict(a, b, unit):
-    """The gap between two groups' means, the 95% margin for it, and whether it is larger than that."""
-    gap = mean(a) - mean(b)
-    if unit is None or min(len(a), len(b)) < 2:
-        return gap, None, "not enough runs"
-    margin = unit * (1 / len(a) + 1 / len(b)) ** .5
-    return gap, margin, "tie" if abs(gap) <= margin else "different"
+def verdict(a, b):
+    """The gap between two groups' means, the 95% margin for it, and whether the gap is larger than that."""
+    gap, margin = mean(a) - mean(b), welch(a, b)
+    return gap, margin, "different" if margin is not None and abs(gap) > margin else "inconclusive"
+
+
+RESCORE = "`fg run-step RUN score-build --force`, then `fg run-step RUN score`"
+# How to repeat each measurement for free. Those of a change request are replaced by a replay: running its step again
+# would pay for new sessions.
+REMEASURE = {"score-build": RESCORE, "review-final": RESCORE, "evidence": "`fg evidence RUN`",
+             "acceptance": "`fg evidence RUN --acceptance`"}
 
 
 def comparison(cards):
@@ -37,14 +49,14 @@ def comparison(cards):
         raise ValueError("cannot mix different acceptance inventories")
     if len({c.get("task", 1) for c in cards}) > 1:
         raise ValueError("cannot mix runs of different task versions")
-    for name in ("evidence", "acceptance", "scorer"):
+    counted = [c for c in cards if c["status"] in ("scored", "below gate")]
+    for name in dict.fromkeys(k for c in counted for k in c.get("images") or {}):
         by = defaultdict(list)
-        for c in cards:
-            if c["status"] == "scored" and (c.get("images") or {}).get(name):
+        for c in counted:
+            if (c.get("images") or {}).get(name):
                 by[c["images"][name]].append(f"{c['combo']}/{c['run']}")
         if len(by) > 1:
-            again = "`fg evidence`" if name == "evidence" else "`fg evidence --acceptance`" if name == "acceptance" else \
-                "`fg run-step RUN score-build --force`, then `score --force`, and compare with --expanded"
+            again = REMEASURE.get(name, "`fg evidence RUN --acceptance`, and compare with --expanded")
             raise ValueError(f"runs were scored in different {name} images, so they cannot be compared: "
                              f"{'; '.join(f'{image[:40]} for ' + ', '.join(runs) for image, runs in sorted(by.items()))}. "
                              f"Measure them again with {again}")
@@ -59,40 +71,61 @@ def comparison(cards):
     if profile == "expanded":
         lines += ["Original scores use the saved original tests. The expanded profile uses 45 replayed maintenance tests and measured",
                   "fault detection on frozen submissions. Both scoring and acceptance coverage changed.", ""]
-    lines += ["Means use paired scores only. Delivery counts below-gate builds as zero and excludes incomplete",
-              "measurements. Higher scores under a new formula do not indicate improved implementations.", "",
-              "| Combination | Paired / attempts | Below gate | Incomplete | Original | Score | Change | Delivery |",
-              "|---|---:|---:|---:|---:|---:|---:|---:|"]
-    detail, runs, bounds, evidence = [], [], [], []
+    lines += ["Delivery counts every fair attempt: a build below the gate is zero. Invalid and incomplete runs are left out.",
+              "± is the 95% margin of delivery from that combination's own runs. The last column covers successful runs only,",
+              "so it does not show how often a combination fails. Higher scores under a new formula do not indicate improved",
+              "implementations.", "",
+              "| Combination | Attempts | Scored | Below gate | Invalid | Incomplete | Delivery | ± | Lowest | Highest | "
+              "Score when successful |",
+              "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    delivery, original, detail, runs, bounds, evidence = {}, [], [], [], [], []
     for combo, group in sorted(groups.items()):
-        paired = [c for c in group if c["total"] is not None and c["v1"] is not None]
-        failed = sum(c["status"] == "below gate" for c in group)
-        n = len(paired)
-        row = f"| {combo} | {n}/{len(group)} | {failed} | {len(group)-n-failed} |"
-        if n:
+        scored = [c for c in group if c["total"] is not None]
+        count = Counter(c["status"] for c in group)
+        values = [d for d in map(delivered, group) if d is not None]
+        cells = ["—"] * 5
+        if values:
+            delivery[combo] = values
+            margin = welch(values)
+            cells = [f"{mean(values):.1f}", "—" if margin is None else f"{margin:.1f}", f"{min(values):.1f}",
+                     f"{max(values):.1f}", f"{mean(c['total'] for c in scored):.1f}" if scored else "—"]
+        lines.append(f"| {combo} | {len(group)} | {len(scored)}/{len(group)} | {count['below gate']} | "
+                     f"{count['invalid']} | {count['incomplete']} | " + " | ".join(cells) + " |")
+        paired = [c for c in scored if c["v1"] is not None]
+        if paired:
             a, b = (mean(c[k] for c in paired) for k in ("v1", "total"))
-            row += f" {a:.2f} | {b:.2f} | {b-a:+.2f} | {b*n/(n+failed):.2f} |"
+            original.append(f"| {combo} | {len(paired)} | {a:.2f} | {b:.2f} | {b-a:+.2f} |")
+        if scored:
             if profile == "historical":
-                lo, hi = (mean(c["full_range"][i] for c in paired) for i in (0, 1))
+                lo, hi = (mean(c["full_range"][i] for c in scored) for i in (0, 1))
                 bounds.append(f"| {combo} | {lo:.2f} | {hi:.2f} |")
-            if profile != "historical":
-                common = mean(c["test_strength"]["common_faults"] for c in paired) * .04
-                maintenance = mean(c["maintenance"]["maintenance_tests"] for c in paired) * .05
-                regression = mean(c["test_strength"]["regression_tests"] for c in paired) * .02
+            else:
+                common = mean(c["test_strength"]["common_faults"] for c in scored) * .04
+                maintenance = mean(c["maintenance"]["maintenance_tests"] for c in scored) * .05
+                regression = mean(c["test_strength"]["regression_tests"] for c in scored) * .02
                 evidence.append(f"| {combo} | {common:.2f} | {maintenance:.2f} | {regression:.2f} | "
                                 f"{common + maintenance + regression:.2f} |")
             keys = ("correctness", "requirements", "maintainer", "static_quality",
                     "design_rubric", "code_rubric", "test_strength")
             detail.append(f"| {combo} | " + " | ".join(
-                f"{mean(c['areas'][k] for c in paired):.1f}" for k in keys) + " |")
-        else:
-            row += " — | — | — | " + ("0.00" if failed else "—") + " |"
-        lines.append(row)
+                f"{mean(c['areas'][k] for c in scored):.1f}" for k in keys) + " |")
         for c in sorted(group, key=lambda r: r["run"]):
             a, b = c["v1"], c["total"]
             delta = f"{b-a:+.1f}" if a is not None and b is not None else "—"
             runs.append(f"| {combo} | {c['run']} | {c['status']} | {a if a is not None else '—'} | "
                         f"{b if b is not None else '—'} | {delta} |")
+    names = list(delivery)
+    if len(names) > 1:
+        lines += ["", "## Which combinations differ", "",
+                  "Gaps are in delivery. `different` means the gap is larger than its 95% margin. `inconclusive` does not mean",
+                  "equal: these runs cannot tell the two apart. Margins are not adjusted for comparing many pairs.", "",
+                  "| Pair | Gap | Margin | Verdict |", "|---|---:|---:|---|"]
+        for x, y in combinations(names, 2):
+            gap, margin, word = verdict(delivery[x], delivery[y])
+            lines.append(f"| {x} vs {y} | {gap:+.1f} | {'—' if margin is None else f'{margin:.1f}'} | {word} |")
+    if original:
+        lines += ["", "## Against the original formula", "", "Only runs with both scores.", "",
+                  "| Combination | Paired | Original | Score | Change |", "|---|---:|---:|---:|---:|", *original]
     if evidence:
         lines += ["", "## Measured test effectiveness", "",
                   "Mean points earned from API fault probes. A test must observe the injected behavior and",
@@ -104,28 +137,24 @@ def comparison(cards):
                   "The 11 points requiring new test evidence are set to zero and then to full credit.",
                   "These bounds show the range of possible mean scores under the scoring formula.", "",
                   "| Combination | Minimum | Maximum |", "|---|---:|---:|", *bounds]
-    scored = {k: [c["total"] for c in g if c["total"] is not None] for k, g in sorted(groups.items())}
-    scored = {k: v for k, v in scored.items() if v}
-    lines += ["", "## Certainty", "",
-              "± is the 95% margin from run-to-run noise, pooled over all combinations here. A gap within its margin is",
-              "a tie: do not rank those combinations. Margins do not adjust for comparing many pairs.", "", "| Combination | Runs | Score | ± | Lowest | Highest |",
-              "|---|---:|---:|---:|---:|---:|"]
-    unit = noise(scored.values())
-    for k, v in scored.items():
-        e = unit / len(v) ** .5 if unit is not None and len(v) > 1 else None
-        lines.append(f"| {k} | {len(v)} | {mean(v):.1f} | {f'{e:.1f}' if e is not None else '—'} | "
-                     f"{min(v):.1f} | {max(v):.1f} |")
-    names = list(scored)
-    if len(names) > 1:
-        lines += ["", "| Pair | Gap | Margin | Verdict |", "|---|---:|---:|---|"]
-        for i, x in enumerate(names):
-            for y in names[i + 1:]:
-                gap, margin, word = verdict(scored[x], scored[y], unit)
-                lines.append(f"| {x} vs {y} | {gap:+.1f} | {f'{margin:.1f}' if margin is not None else '—'} | {word} |")
     excluded = [f"- {c['combo']} run {c['run']} ({c['status']}): {c.get('reason', '')}" for c in cards
                 if c["status"] in ("invalid", "incomplete")]
     if excluded:
         lines += ["", "## Runs left out", "", *excluded]
+    unverified = [f"- {c['combo']} run {c['run']}: provider unconfirmed for {', '.join(c['unconfirmed'])}"
+                  for c in cards if c.get("unconfirmed")]
+    unrecorded = [f"{c['combo']} run {c['run']}" for c in cards if c.get("unconfirmed") is None]
+    if unrecorded:
+        unverified.append(f"- provider not recorded: {', '.join(unrecorded)}")
+    imageless = defaultdict(list)
+    for c in counted:
+        if c.get("unrecorded_images"):
+            imageless[", ".join(c["unrecorded_images"])].append(f"{c['combo']} run {c['run']}")
+    unverified += [f"- image not recorded for {names}: {', '.join(runs_)}" for names, runs_ in imageless.items()]
+    if unverified:
+        lines += ["", "## Not verified", "",
+                  "Nothing confirms which provider answered these sessions, or that these measurements were made with the same",
+                  "scorer image. That alone does not exclude a run.", "", *unverified]
     lines += ["", "## Mean area scores", "",
               "| Combination | Correctness | Requirements | Maintenance | Static | Design | Code | Tests |",
               "|---|---:|---:|---:|---:|---:|---:|---:|", *detail, "", "## Individual attempts", "",

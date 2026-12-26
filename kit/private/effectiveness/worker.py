@@ -26,7 +26,7 @@ def _unloadable(proc):
 
 
 def no_tests_ran(why):
-    return {"calls": 0, "errors": [], "caught": [], "failed_calls": [], "seen": [], "db": [], "broken": why}
+    return {"calls": 0, "errors": [], "caught": [], "failed_calls": [], "seen": [], "db": [], "db_tests": {}, "broken": why}
 
 
 def run(py, fault, db_fault=""):
@@ -58,7 +58,11 @@ def run(py, fault, db_fault=""):
         result = json.loads(audit.read_text())
         if proc.returncode and not (result["errors"] or result["caught"]):
             raise RuntimeError("unexpected pytest failure")
-        result["db"] = sorted(set(db_audit.read_text().split())) if db_audit.exists() else []
+        met = {}
+        for line in db_audit.read_text().splitlines() if db_audit.exists() else []:
+            entry = json.loads(line)
+            met.setdefault(entry["event"], set()).add(entry["test"])
+        result["db"], result["db_tests"] = sorted(met), {event: sorted(tests) for event, tests in met.items()}
         return result
 
 
@@ -75,8 +79,10 @@ def storage_outcome(py, fault, clean):
     failed = set(trial["errors"]) - set(clean["errors"])
     if len(failed) > clean["calls"] / 2:
         return "unmeasured"  # the app reopens its database all the time, so the fault broke far more than restarts
-    # A test that only fails while it is being prepared checked nothing itself.
-    return "caught" if failed & set(trial["failed_calls"]) else "survived"
+    checks = failed & set(trial["failed_calls"])  # a test that only fails while it is being prepared checked nothing itself
+    if checks & set(trial["db_tests"][fault]):
+        return "caught"
+    return "unmeasured" if checks else "survived"  # other tests failed too, and nothing links them to the lost data
 
 
 def main(stage):

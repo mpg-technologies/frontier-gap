@@ -163,3 +163,29 @@ def test_a_suite_that_hangs_before_any_test_is_the_scorers_fault(tmp_path):
     (tmp_path / "test_x.py").write_text("import time\ntime.sleep(60)\n")
     r = run_hidden_tests(FIX / "tiny_app", tests_dir=tmp_path, timeout_s=3)
     assert r["infrastructure"] and not r["app_fault"] and not r["ok"]
+
+
+def _hanging_app(tmp_path):
+    """It passes the health check, then never answers again."""
+    app = _app(tmp_path, "")
+    with open(app / "app.py", "a") as f:
+        f.write("""
+
+import asyncio
+answered = []
+
+
+@app.middleware("http")
+async def hang(request, call_next):
+    if answered:
+        await asyncio.sleep(600)
+    answered.append(1)
+    return await call_next(request)
+""")
+    return app
+
+
+def test_a_hanging_app_is_measured_only_on_the_changes_made_so_far(tmp_path):
+    r = run_hidden_tests(_hanging_app(tmp_path), ["CR1"], timeout_s=6)  # the real hidden suite
+    assert r["timed_out"] and r["ok"] and r["total"] == 91
+    assert {t: n["total"] for t, n in r["by_tag"].items() if t.startswith("cr:")} == {"cr:CR1": 9}

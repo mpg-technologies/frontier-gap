@@ -44,8 +44,11 @@ The checkout includes the evaluator kit at [`kit/private`](kit/private) and the 
 attempts in the comparison. You can regenerate the three reports from those measurements without
 Podman or an OpenRouter key.
 
+These reports are archival: they were made with release `v0.3.0`, and later versions lay out the comparison and judge
+gaps differently. Use that release to reproduce them exactly.
+
 ```bash
-git clone https://github.com/mpgtek/frontier-gap.git
+git clone --branch v0.3.0 https://github.com/mpgtek/frontier-gap.git
 cd frontier-gap
 uv sync --locked
 mkdir -p runs/reproduction

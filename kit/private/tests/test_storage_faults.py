@@ -174,3 +174,32 @@ def test_a_scorer_fault_still_stops_the_measurement(outcome, tmp_path):
     (tmp_path / "app/pytest.ini").write_text("[pytest]\naddopts = --no-such-option\n")
     with pytest.raises(RuntimeError):
         outcome.worker.run(Path(sys.executable), "control")
+
+
+UNRELATED = """
+import os
+def test_restart_without_a_look():
+    Store().add("rooms", "a")
+    Store()
+def test_unrelated():
+    assert not os.environ.get("FG_DB_FAULT")
+"""
+
+
+def test_an_unrelated_failure_earns_nothing(outcome):
+    assert outcome(UNRELATED, **AT_START) == "unmeasured"
+
+
+def test_an_unrelated_failure_does_not_hide_a_real_catch(outcome):
+    assert outcome(UNRELATED + RESTART_STORE, **AT_START) == "caught"
+
+
+def test_a_restarted_server_process_is_credited_to_its_test(outcome):
+    assert outcome("""
+import subprocess, sys
+def test_process_restart():
+    def run(code):
+        return subprocess.run([sys.executable, "-c", "from store import Store; s = Store(); " + code]).returncode
+    assert run("s.add('rooms', 'a')") == 0
+    assert run("assert s.get('rooms', 'a')") == 0
+""", **AT_START) == "caught"

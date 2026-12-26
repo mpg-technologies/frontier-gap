@@ -409,37 +409,37 @@ def main(argv: list[str] | None = None) -> int:
         _write(footprint(Path(a.repo), a.rev_from, a.rev_to, [c for c in a.crs.split(",") if c]), a.out)
         return 0
     if a.cmd == "compare":
-        from fg.batches import batch_of
+        from fg.batches import batch_of, finished_runs
         from fg.compare import comparison
         from fg.run_artifacts import task_version
         from fg.scoring import score
         if any(p and Path(p).resolve().name == "card.json" for p in (a.out, a.json)):
             return _err("choose a separate output path to preserve card.json")
         cards = []
-        paths = sorted(a.root.glob("*/*/card.json"))
-        batch = {p: batch_of(p.parent) for p in paths}
+        paths = finished_runs(a.root)
+        batch = {p: batch_of(p) for p in paths}
         absent = sorted(set(a.batch or []) - set(batch.values()))
         if absent:
             return _err(f"no scored runs in batch {', '.join(absent)}")
         if a.batch:
             paths = [p for p in paths if batch[p] in a.batch]
         separate = a.by_batch or len(set(a.batch or [])) > 1
-        versions = {p: task_version(p.parent) for p in paths}
+        versions = {p: task_version(p) for p in paths}
         if a.task is None and len(set(versions.values())) > 1:
             return _err(f"{a.root} has runs of task versions {', '.join(map(str, sorted(set(versions.values()))))}, "
                         "which cannot be compared; choose one with --task")
         for path in paths:
             if a.task is not None and versions[path] != a.task:
                 continue
-            card = score(path.parent, historical=a.historical, replay=a.expanded)
-            if json.loads(path.read_text())["total"] != card["v1"]:
+            card, saved = score(path, historical=a.historical, replay=a.expanded), path / "card.json"
+            if saved.is_file() and json.loads(saved.read_text())["total"] != card["v1"]:
                 return _err(f"{path}: original total differs from current measurements")
             card["batch"] = batch[path]
             if separate:
                 card["combo"] = f"{card['combo']} [{batch[path]}]"
             cards.append(card)
         if not cards:
-            return _err("no saved v1 cards found")
+            return _err("no finished runs found")
         md = comparison(cards)
         if a.json:
             Path(a.json).write_text(json.dumps(cards, indent=2) + "\n")

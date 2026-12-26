@@ -17,7 +17,7 @@ from fg import KIT, PRIVATE, ROOT, __version__
 from fg.eval import served
 from fg.eval.config import Budget, Role, config_hash, read_env
 from fg.eval.redact import REDACTED, scrub, scrub_obj, scrub_tree
-from fg.eval.scorer import ScorerUnavailable
+from fg.eval.scorer import ScorerUnavailable, scorer_image
 from fg.eval.simuser import classify_request, parse_answers, parse_classification
 from fg.eval.turnloop import (
     BuildPolicy, DesignPolicy, LoopState, MaintainPolicy, Policy, ReviewPolicy, SimuserFailed, drive,
@@ -407,12 +407,20 @@ def _measure(ctx: RunContext, args: list[str], out: str) -> dict | None:
     return json.loads(path.read_text()) if path.exists() else None
 
 
+def _record_image(ctx: RunContext, step: str) -> None:
+    """Which scorer measured this step: `fg compare` refuses to mix them."""
+    ctx.update_meta(scorer_images={step: scorer_image()})
+
+
 def _check_hidden(hidden: dict | None, where: str) -> None:
     """Stop, resumable, if the scorer failed. Only a result can say that the project itself is at fault."""
     if hidden is None:
         raise ScorerUnavailable(f"the hidden tests gave no result for {where}")
     if hidden.get("infrastructure"):
         raise ScorerUnavailable(f"the hidden tests could not run for {where}: {hidden['startup_error']}")
+    if hidden.get("startup_error") and not hidden.get("app_fault"):
+        raise ScorerUnavailable(f"it is unclear whether the project or the scorer is at fault for {where}: "
+                                f"{hidden['startup_error']}. Resume to try again, or reject the run under invalid in review.yaml")
 
 
 def score_build(ctx: RunContext) -> None:
@@ -422,6 +430,7 @@ def score_build(ctx: RunContext) -> None:
     source = f"/run/work/{BUILD_TREE}"
     tests = _measure(ctx, ["test", source], "tests.json")
     _check_hidden(tests, "the build")
+    _record_image(ctx, "score-build")
     reason = entry_reason(tests, yaml.safe_load(WEIGHTS.read_text())["entry_bar"])
     for cmd in ("quality", "mutation"):
         if _measure(ctx, [cmd, source], f"{cmd}.json") is None and reason is None:
@@ -452,6 +461,7 @@ def maintain(ctx: RunContext, cr: str) -> None:
     result = _measure(ctx, ["footprint", "/run/workspace", prev, cr, "--crs", ",".join(CRS[:i + 1])],
                       f"footprint-{cr}.json")
     _check_hidden((result or {}).get("hidden"), cr)
+    _record_image(ctx, cr)
 
     record = {"outcome": entry["outcome"], "cost_usd": round(st.cost_usd, 6),
               "cost_estimated": _estimated(ctx.maintainer, st),

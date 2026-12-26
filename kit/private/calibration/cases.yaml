@@ -21,6 +21,12 @@ evidence:
   weak_restart:
     tests: [test_api.py, test_short_slot.py, test_restart_unchecked.py]
     expect: {lost_rooms: survived, lost_bookings: survived}
+  # The restart is only checked while preparing a test, never by a test.
+  restart_in_setup:
+    tests: [test_api.py, test_short_slot.py, test_restart_setup.py]
+    expect: {lost_rooms: survived, lost_bookings: survived}
+  # The app does not even import: its tests catch nothing, and that is a result.
+  broken_app: {tests: [test_api.py, test_short_slot.py, test_restart_app.py], broken: true, expect_all: baseline_failed}
 # The same mutants must die every time. The hidden tests run on this project too. sealed: it refuses to start if it
 # can reach the scorer's files.
 mutation: {tests: [test_api.py, test_short_slot.py, test_restart_app.py], repeats: 2, sealed: true}

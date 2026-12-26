@@ -112,7 +112,7 @@ def test_unexecuted_items_never_pass(monkeypatch):
     tagplugin.pytest_collection_modifyitems([SimpleNamespace(nodeid="test", iter_markers=lambda name: [])])
     result = {"total": 0}
     _summarise(tagplugin._results, result)
-    assert result["total"] == 0 and "incomplete" in result["startup_error"]
+    assert result["total"] == 0 and "incomplete" in result["startup_error"] and result["infrastructure"]
 
 
 def test_stale_or_mixed_measurements_rejected(tmp_path, monkeypatch):
@@ -127,3 +127,87 @@ def test_stale_or_mixed_measurements_rejected(tmp_path, monkeypatch):
     data["CR2"]["identity"]["probe"] = "other"
     with pytest.raises(ValueError, match="inconsistent"):
         evidence.summarize(data)
+
+
+def _workspace(tmp_path):
+    import subprocess
+    ws = tmp_path / "run/workspace"
+    ws.mkdir(parents=True)
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run(["git", "init", "-q"], cwd=ws, check=True)
+    (ws / "requirements.txt").write_text("fastapi==99.0\n")
+    subprocess.run(["git", "add", "."], cwd=ws, check=True)
+    subprocess.run([*git, "commit", "-qm", "x"], cwd=ws, check=True)
+    for tag in evidence.STAGES:
+        subprocess.run(["git", "tag", tag], cwd=ws, check=True)
+    return tmp_path / "run"
+
+
+def _podman(monkeypatch, result, returncode=1):
+    real, seen = evidence.subprocess.run, []
+
+    def fake(cmd, **kw):
+        if cmd[0] != "podman":
+            return real(cmd, **kw)
+        seen.append(cmd)
+        return SimpleNamespace(returncode=returncode, stdout=json.dumps(result), stderr="")
+    monkeypatch.setattr(evidence.subprocess, "run", fake)
+    monkeypatch.setattr(evidence, "_image_id", lambda c: "image-1")
+    return seen
+
+
+def test_a_broken_app_is_replayed_as_broken_not_as_an_error(tmp_path, monkeypatch):
+    root = _workspace(tmp_path)
+    monkeypatch.setattr(evidence, "package_args", lambda *a: [])
+    _podman(monkeypatch, {"ok": False, "app_fault": True, "infrastructure": False, "startup_error": "no start"})
+    assert evidence.replay(root) == {"acceptance": "complete"}
+    assert json.loads((root / "acceptance-replay/CR3.json").read_text())["app_fault"]
+
+
+def test_a_scorer_fault_is_never_saved_as_a_replay(tmp_path, monkeypatch):
+    root = _workspace(tmp_path)
+    monkeypatch.setattr(evidence, "package_args", lambda *a: [])
+    _podman(monkeypatch, {"ok": False, "app_fault": False, "infrastructure": True, "startup_error": "no network"})
+    with pytest.raises(RuntimeError, match="no network"):
+        evidence.replay(root)
+    assert not (root / "acceptance-replay").exists()
+
+
+def test_impossible_requirements_count_against_the_project(tmp_path, monkeypatch):
+    from fg.packages import RequirementsUnsatisfiable
+    root = _workspace(tmp_path)
+
+    def impossible(*a):
+        raise RequirementsUnsatisfiable("no version of fastapi==99.0")
+    monkeypatch.setattr(evidence, "package_args", impossible)
+    seen = _podman(monkeypatch, {"outcomes": {}, "features": [], "calls": 0, "errors": 0}, 0)
+    evidence.replay(root)
+    saved = json.loads((root / "acceptance-replay/CR1.json").read_text())
+    assert saved["app_fault"] and "fastapi==99.0" in saved["startup_error"] and not seen
+    evidence.measure(root, "CR1", "image-1", "probe")
+    assert "FG_REQUIREMENTS_BROKEN=1" in seen[0]
+
+
+def test_tests_that_cannot_load_need_a_broken_app_or_a_persons_decision(run):
+    data = stages()
+    data["CR3"].update(broken="ImportError: no module x", outcomes=dict.fromkeys(data["CR3"]["features"], "baseline_failed"))
+    (run / "test-evidence.json").write_text(json.dumps(evidence.summarize(data)))
+    card = score(run)
+    assert card["status"] == "incomplete" and "CR3" in card["reason"] and "no module x" in card["reason"]
+    (run / "review.yaml").write_text("own_tests_fail: the tests import a deleted module\n")
+    assert score(run)["status"] == "scored"
+    (run / "review.yaml").unlink()
+    path = run / "footprint-CR3.json"
+    f = json.loads(path.read_text())
+    f["hidden"] = {"ok": False, "app_fault": True, "startup_error": "app did not become healthy", "by_tag": {}}
+    path.write_text(json.dumps(f))
+    assert score(run)["status"] == "scored"
+
+
+def test_the_card_names_the_images_it_was_measured_with(run):
+    import yaml
+    (run / "test-evidence.json").write_text(json.dumps(evidence.summarize(stages())))
+    path = run / "meta.yaml"
+    path.write_text(yaml.safe_dump({**yaml.safe_load(path.read_text()),
+                                    "scorer_images": {"score-build": "s:2", "CR1": "s:1"}}))
+    assert score(run)["images"] == {"evidence": "abc", "scorer": "s:1, s:2"}

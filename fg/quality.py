@@ -41,6 +41,14 @@ def _code_lines(text: str) -> list[tuple[int, str]]:
     return [(i, s) for i, line in enumerate(text.splitlines(), 1) if (s := line.strip()) and not s.startswith("#")]
 
 
+def _parses(text: str) -> bool:
+    try:
+        ast.parse(text)
+    except (SyntaxError, ValueError):
+        return False
+    return True
+
+
 def _functions(code: dict[str, str]) -> list[int]:
     lengths = []
     for text in code.values():
@@ -146,8 +154,13 @@ def _quality(app_dir: Path, uvx: str | None) -> dict:
     def mypy():
         venv_py = app_dir / ".fg-venv" / "bin" / "python"
         extra = ["--python-executable", str(venv_py)] if venv_py.exists() else []
-        out = _run(uvx, [TOOLS["mypy"], "--ignore-missing-imports", "--follow-imports=silent", "--explicit-package-bases",
-                         "--no-error-summary", "--hide-error-context", "--no-color-output", *extra, *rels], app_dir, (0, 1))
+        try:
+            out = _run(uvx, [TOOLS["mypy"], "--ignore-missing-imports", "--follow-imports=silent", "--explicit-package-bases",
+                             "--no-error-summary", "--hide-error-context", "--no-color-output", *extra, *rels], app_dir, (0, 1))
+        except RuntimeError as e:
+            if "[syntax]" in str(e) and not all(map(_parses, code.values())):
+                return {"mypy_errors": loc}  # mypy gives up on a syntax error: the worst score, not a missing one
+            raise
         return {"mypy_errors": sum(": error:" in line for line in out.splitlines())}
 
     def vulture():

@@ -33,10 +33,21 @@ def comparison(cards):
     profile = cards[0]["profile"]
     if len({c.get("probe") for c in cards if c["status"] == "scored"}) > 1:
         raise ValueError("cannot mix different fault inventories")
-    if len({c.get("suite") for c in cards if c["status"] == "scored"}) > 1:
+    if len({c["suite"] for c in cards if c["status"] == "scored" and c.get("suite")}) > 1:
         raise ValueError("cannot mix different acceptance inventories")
     if len({c.get("task", 1) for c in cards}) > 1:
         raise ValueError("cannot mix runs of different task versions")
+    for name in ("evidence", "acceptance", "scorer"):
+        by = defaultdict(list)
+        for c in cards:
+            if c["status"] == "scored" and (c.get("images") or {}).get(name):
+                by[c["images"][name]].append(f"{c['combo']}/{c['run']}")
+        if len(by) > 1:
+            again = "`fg evidence`" if name == "evidence" else "`fg evidence --acceptance`" if name == "acceptance" else \
+                "`fg run-step RUN score-build --force`, then `score --force`, and compare with --expanded"
+            raise ValueError(f"runs were scored in different {name} images, so they cannot be compared: "
+                             f"{'; '.join(f'{image[:40]} for ' + ', '.join(runs) for image, runs in sorted(by.items()))}. "
+                             f"Measure them again with {again}")
     groups = defaultdict(list)
     for c in cards:
         groups[c["combo"]].append(c)

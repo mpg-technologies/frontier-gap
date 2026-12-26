@@ -21,6 +21,7 @@ SWAP = {ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE, ast.GtE: ast.Gt, ast.
         ast.Add: ast.Sub, ast.Sub: ast.Add, ast.Mult: ast.FloorDiv, ast.FloorDiv: ast.Mult, ast.Mod: ast.FloorDiv,
         ast.And: ast.Or, ast.Or: ast.And}
 MAX_MUTANTS = 80
+MAX_CRASHED = 0.05  # share of mutants that may go unmeasured
 TEST_DEPS = ["pytest", "httpx"]
 
 
@@ -116,6 +117,10 @@ def _test_env() -> dict:
     return safe_env({"PYTHONDONTWRITEBYTECODE": "1"})
 
 
+class TestsCrashed(Exception):
+    """The test process died (out of memory, say) without saying what failed."""
+
+
 def _pytest(python: Path, cwd: Path, timeout_s: float) -> list[str]:
     """What failed; empty when the tests pass."""
     try:
@@ -126,8 +131,22 @@ def _pytest(python: Path, cwd: Path, timeout_s: float) -> list[str]:
         return ["timed out"]
     if run.returncode == 0:
         return []
+    unloadable = run.returncode in (2, 4) and any(
+        s in run.stdout + run.stderr for s in ("during collection", "error during", "errors during", "while loading conftest"))
+    if run.returncode != 1 and not unloadable:
+        raise TestsCrashed(f"pytest exited {run.returncode}")
     return [line for line in run.stdout.splitlines() if line.startswith(("FAILED", "ERROR"))][:5] or [
         f"pytest exited {run.returncode}"]
+
+
+def _caught(python: Path, cwd: Path, timeout_s: float) -> bool | None:
+    """Whether the tests notice a mutant; None if their process crashed twice, which shows nothing either way."""
+    for _ in range(2):
+        try:
+            return bool(_pytest(python, cwd, timeout_s))
+        except TestsCrashed:
+            pass
+    return None
 
 
 def _replace(app_dir: Path, name: str, text: str) -> None:
@@ -168,18 +187,21 @@ def _mutation(app_dir: Path, result: dict, timeout_s: float, max_mutants: int, w
                 (copy / "run.sh").chmod(0o755)  # an older kit lost this bit, and tests start the server
             copies.append(copy)
         sandbox.give(tmp)
-        failures = _pytest(python, copies[0], timeout_s)
+        try:
+            failures = _pytest(python, copies[0], timeout_s)
+        except TestsCrashed as e:
+            failures = [str(e)]
         if failures:
             result["reason"] = "the workspace's own tests fail before mutation"
             result["failed_tests"] = failures
             return result
         per_mutant = max(30.0, timeout_s / max(1, len(chosen)) * workers)
 
-        def run(w: int) -> list[tuple[Candidate, bool]]:
+        def run(w: int) -> list[tuple[Candidate, bool | None]]:
             done = []
             for c in chosen[w::workers]:
                 _replace(copies[w], c.file, mutate_source(code[c.file], c.index))
-                done.append((c, bool(_pytest(python, copies[w], per_mutant))))
+                done.append((c, _caught(python, copies[w], per_mutant)))
                 _replace(copies[w], c.file, code[c.file])
             return done
 
@@ -187,11 +209,23 @@ def _mutation(app_dir: Path, result: dict, timeout_s: float, max_mutants: int, w
             outcomes = [o for part in pool.map(run, range(workers)) for o in part]
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    result["total"] = len(outcomes)
-    result["killed"] = sum(k for _, k in outcomes)
+    return _tally(result, outcomes)
+
+
+def _tally(result: dict, outcomes: list[tuple[Candidate, bool | None]]) -> dict:
+    def places(wanted):
+        return [{"where": c.where, "line": c.line, "kind": c.kind} for c, k in outcomes if k is wanted]
+    crashed = places(None)
+    result["total"] = len(outcomes) - len(crashed)
+    result["killed"] = sum(k is True for _, k in outcomes)
     result["survived"] = result["total"] - result["killed"]
-    result["survivors"] = [{"where": c.where, "line": c.line, "kind": c.kind} for c, k in outcomes if not k]
+    result["survivors"] = places(False)
     result["score"] = round(100 * result["killed"] / result["total"], 1) if result["total"] else None
-    if not result["total"]:
+    if crashed:
+        result["unmeasured"] = crashed
+    if len(crashed) > MAX_CRASHED * len(outcomes):
+        result["score"] = None
+        result["reason"] = f"the test process crashed on {len(crashed)} of {len(outcomes)} mutants"
+    elif not result["total"]:
         result["reason"] = "no mutable code found"
     return result

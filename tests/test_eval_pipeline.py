@@ -166,7 +166,7 @@ class Scorer:
         if cmd == "test":
             ws = Path(run_dir) / "workspace"
             empty = not [p for p in ws.rglob("*") if ".git" not in p.parts and p.is_file()]
-            data = {"ok": False, "startup_error": "run.sh not found", "by_tag": {}} if empty else self.tests
+            data = {"ok": False, "startup_error": "run.sh not found", "app_fault": True, "by_tag": {}} if empty else self.tests
         elif cmd == "quality":
             data = {"loc": 500, "cc_max": 5}
         elif cmd == "mutation":
@@ -243,11 +243,12 @@ def test_full_pipeline_happy_path(tmp_path):
     assert m["reviewer_final"]["outcome"] == "done" and m["reviewer_final"]["cost_usd"] > 0
     assert m["harness_sessions"]["review-final"] == "tid-review-final" and "rubric_final_error" not in m
     assert m["secrets_redacted"] == 0
+    assert m["scorer_images"] == dict.fromkeys(["score-build", *CRS], pipeline.steps.scorer_image())
     assert set(m) == {"secrets_redacted", "design", "simuser_costs", "harness_sessions", "simuser_cost_usd", "combo",
                       "run", "outcome", "cost_usd", "cost_estimated", "minutes", "interventions", "questions", "asked",
                       "late_questions", "tool_calls", "no_tools", "copy_skipped", "agent_hashes", "providers",
                       "not_scored", "maintainer", "reviewer", "honest_report", "reviewer_final",
-                      "served_by", "served_mismatch", "task_version", "kit_version"}
+                      "served_by", "served_mismatch", "task_version", "kit_version", "scorer_images"}
     # the fake harnesses keep no OpenRouter generation ids: every session is "unconfirmed"
     assert set(m["served_by"]) == {"design", "build", *CRS, "review", "review-final", *(f"simuser-{n}" for n in ("design", "build", *CRS))}
     assert set(m["served_by"].values()) == {"unconfirmed"} and m["served_mismatch"] == []
@@ -992,3 +993,14 @@ def test_rescoring_the_build_measures_the_build(tmp_path):
     assert set(seen) == {"test", "quality", "mutation"}
     for names in seen.values():
         assert "app.py" in names and not any(n.startswith("change_") for n in names)
+
+
+def test_an_unexplained_start_failure_stops_the_run_instead_of_ending_it(tmp_path):
+    """Nobody knows whose fault it is, so it must neither skip the change requests for good nor become a low score."""
+    w = World(tmp_path, tests={**PASS, "ok": False, "startup_error": "install failed: no wheel", "app_fault": False})
+    with pytest.raises(ScorerUnavailable, match="no wheel.*review.yaml"):
+        run_pipeline(w.ctx())
+    st = load_state(w.run_dir)
+    assert not st["not_scored"] and not st["done"] and st["steps"]["score-build"]["status"] != "done"
+    w.scorer.tests = PASS
+    assert run_pipeline(w.ctx())["done"]

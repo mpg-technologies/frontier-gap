@@ -185,7 +185,8 @@ that would give it a second chance: accept or reject the step in `review.yaml` (
 
 **Scorer faults stop the batch too.** If the scorer fails (no result, or PyPI out of reach) the run is saved and `fg
 run` exits 3. Running the same command again repeats the measurement; the model's work is kept and not paid for again.
-A project whose own requirements cannot be installed is still the model's fault. If the measurement can never work, reject
+Requirements that nothing on PyPI can meet are the model's fault and count as a broken app. If the cause is unclear, the run
+also stops. If the measurement can never work, reject
 the run under `invalid` in `review.yaml`.
 
 **Re-running a step.** `fg run-step runs/<combo>/<n> <step>` and `fg run --from-step S` refuse when step S or any

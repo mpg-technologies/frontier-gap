@@ -199,3 +199,73 @@ def test_batches_are_compared_or_combined(run, tmp_path, capsys):
     assert "| frontier [a] | 2/2 |" in both and "| frontier [a] vs frontier [b] | +0.0 | 0.0 | tie |" in both
     assert "frontier [earlier]" in out("--by-batch")
     assert main([*base, "--batch", "c"]) == 2 and "no scored runs" in capsys.readouterr().err
+
+
+DEAD = {"ok": False, "app_fault": True, "infrastructure": False, "startup_error": "app did not become healthy\ntrace",
+        "total": 0, "passed": 0, "by_tag": {}, "failed": [], "failed_tags": {}}
+
+
+def _break(run, *crs, hidden=DEAD):
+    for cr in crs:
+        path = run / f"footprint-{cr}.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "hidden": hidden}))
+
+
+def test_a_build_that_never_starts_counts_as_zero(run):
+    (run / "tests.json").write_text(json.dumps(DEAD))
+    card = score(run)
+    assert card["status"] == "below gate" and "did not become healthy" in card["reason"]
+    assert "0/1 | 1 | 0" in comparison([card])
+
+
+def test_an_app_broken_by_one_change_loses_that_stage(run):
+    _evidence(run)
+    whole = score(run)
+    _break(run, "CR3")
+    card = score(run)
+    assert card["status"] == "scored" and card["v1"] is not None
+    assert card["stages"]["CR3"]["change_correctness"] == card["stages"]["CR3"]["footprint"] == 0
+    assert card["stages"]["CR3"]["regression_avoidance"] == 0
+    assert card["stages"]["CR4"]["regression_avoidance"] == 100  # repaired by the next change
+    assert card["maintenance"]["change_correctness"] == card["maintenance"]["regression_avoidance"] == 80
+    assert card["areas"]["correctness"] == 100 and card["total"] < whole["total"]
+    assert "1/1 | 0 | 0" in comparison([card])
+
+
+def test_an_app_left_broken_loses_its_final_marks_too(run):
+    _evidence(run)
+    _break(run, "CR5")
+    card = score(run)
+    assert card["areas"]["correctness"] == card["acceptance"] == 50 and card["status"] == "scored"
+    _break(run, *CRS)
+    card = score(run)
+    assert card["maintenance"]["change_correctness"] == 0 and card["status"] == "scored"
+    comparison([card, {**card, "suite": "original", "run": "2"}])  # nothing says which suite it was: no conflict
+
+
+def test_a_feature_first_seen_failing_after_a_breakdown_is_not_a_regression(run):
+    _break(run, "CR3")
+    path = run / "footprint-CR4.json"
+    f = json.loads(path.read_text())
+    h = f["hidden"]
+    h.update(failed=["x"], failed_tags={"x": ["cr:CR3"]}, passed=h["passed"] - 1)
+    h["by_tag"]["cr:CR3"]["passed"] -= 1
+    path.write_text(json.dumps(f))
+    assert score(run, historical=True)["stages"]["CR4"]["regression_avoidance"] == 100
+
+
+def test_an_unexplained_failure_is_still_not_a_low_score(run):
+    _evidence(run)
+    _break(run, "CR3", hidden={**DEAD, "app_fault": False})
+    assert score(run)["status"] == "incomplete"
+
+
+@pytest.mark.parametrize("name", ["evidence", "acceptance", "scorer"])
+def test_runs_scored_in_different_images_are_not_compared(run, name):
+    _evidence(run)
+    card = score(run)
+    a, b = ({**card, "run": n, "images": {name: n}} for n in ("1", "2"))
+    with pytest.raises(ValueError, match=f"different {name} images"):
+        comparison([a, b])
+    comparison([a, {**b, "images": {}}])  # older runs did not record it
+    comparison([a, {**b, "status": "incomplete", "total": None}])

@@ -30,7 +30,7 @@ EXCERPT_CHARS = 500
 
 
 class SimuserFailed(Exception):
-    """The simulated user could not classify (e.g. its own budget ran out); ends the step as crashed."""
+    """The simulated user could not classify (e.g. its own budget ran out, or two unreadable answers); ends the step as crashed."""
 
 
 @dataclass
@@ -205,4 +205,4 @@ def _classify(classifier, message: str, phase: str) -> Classification:
         c = classifier(message, phase)
         if c is not None:
             return c
-    return Classification([])
+    raise SimuserFailed("the simulated user gave no readable answer twice, so nobody knows whether the model asked anything")

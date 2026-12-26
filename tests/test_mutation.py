@@ -61,3 +61,44 @@ def test_mutants_never_reuse_bytecode():
     """Same size and same second as the previous mutant: Python would run the previous mutant's cached bytecode."""
     from fg.mutation import _test_env
     assert _test_env()["PYTHONDONTWRITEBYTECODE"] == "1"
+
+
+def test_a_crashed_test_process_is_not_a_caught_mutation(tmp_path):
+    """Killed for lack of memory, say: nobody's test noticed anything."""
+    app = tmp_path / "app"
+    shutil.copytree(FIX / "mut_app", app, ignore=shutil.ignore_patterns(".fg-venv", "__pycache__"))
+    (app / "conftest.py").write_text(
+        "import os\ndef pytest_runtest_logreport(report):\n    if report.failed:\n        os.kill(os.getpid(), 9)\n")
+    r = mutation(app)
+    assert r["score"] is None and r["killed"] == 0 and "crashed" in r["reason"] and len(r["unmeasured"]) == 4
+
+
+def test_a_crash_is_tried_again_and_a_rare_one_left_out(monkeypatch, tmp_path):
+    from fg import mutation as m
+    calls = []
+
+    def outcome(results):
+        def fake(*a):
+            calls.append(1)
+            r = results.pop(0)
+            if isinstance(r, Exception):
+                raise r
+            return r
+        monkeypatch.setattr(m, "_pytest", fake)
+        return m._caught(None, tmp_path, 1)
+    assert outcome([m.TestsCrashed("x"), ["FAILED"]]) is True and len(calls) == 2
+    assert outcome([[]]) is False
+    assert outcome([m.TestsCrashed("x"), m.TestsCrashed("x")]) is None
+    c = [m.Candidate("a.py", i, "number", i, "a.py:f") for i in range(80)]
+    r = m._tally({}, [(x, None if x.index < 4 else x.index % 2 == 0) for x in c])
+    assert (r["total"], r["killed"], len(r["unmeasured"]), r["score"]) == (76, 38, 4, 50.0)
+    assert m._tally({}, [(x, None if x.index < 5 else True) for x in c])["score"] is None
+
+
+def test_a_mutant_that_stops_the_tests_from_loading_is_caught(tmp_path):
+    from fg.mutation import _pytest
+    import sys
+    (tmp_path / "test_a.py").write_text("raise RuntimeError('mutated')\n")
+    assert _pytest(Path(sys.executable), tmp_path, 30)
+    (tmp_path / "conftest.py").write_text("raise RuntimeError('mutated')\n")
+    assert _pytest(Path(sys.executable), tmp_path, 30)

@@ -191,3 +191,13 @@ def test_report_shows_code_before_and_after_the_change_requests(tmp_path):
     after = report(cards, baseline="frontier").split("## After the change requests")[1]
     assert "| frontier | 2 | 100.0 → 100.0 (+0.0) | 100.0 → 100.0 (+0.0) | 100.0 → 50.0 (−50.0) |" in after
     assert "| open | 0 | n/a | n/a | n/a |" in after
+
+
+def test_an_app_that_does_not_start_after_a_change_scores_zero_for_it(tmp_path):
+    d = make_run(tmp_path)
+    whole = score(d)["areas"]["maintainer"]["score"]
+    f = footprint_json("CR3", startup_error="app did not become healthy")
+    f["hidden"]["app_fault"] = True
+    (d / "footprint-CR3.json").write_text(json.dumps(f))
+    area = score(d)["areas"]["maintainer"]
+    assert area["complete"] and area["per_cr"]["CR3"] == 0 and area["score"] == whole * 4 / 5

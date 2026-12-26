@@ -74,7 +74,7 @@ def mutations(method, path, status, data, reopened):
 _seen = set()
 _hits = set()
 _apps = []
-_out = {"caught": [], "errors": [], "calls": 0}
+_out = {"caught": [], "errors": [], "failed_calls": [], "calls": 0}
 
 
 def pytest_runtest_setup(item):
@@ -88,6 +88,8 @@ def pytest_runtest_logreport(report):
     if report.failed:
         key = "caught" if report.when == "call" and _hits else "errors"
         _out[key].append(report.nodeid)
+        if report.when == "call":  # a check in the test itself, not in what prepares it
+            _out["failed_calls"].append(report.nodeid)
 
 
 def pytest_sessionfinish(session):

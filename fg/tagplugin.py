@@ -5,6 +5,15 @@ import os
 _results: dict[str, dict] = {}
 
 
+def _save():
+    """After every test, so that a suite stopped by its time limit still says what passed."""
+    path = os.environ.get("FG_RESULTS")
+    if path:
+        with open(f"{path}.tmp", "w") as f:
+            json.dump(_results, f, indent=1)
+        os.replace(f"{path}.tmp", path)
+
+
 def pytest_configure(config):
     config.addinivalue_line("markers", "tag(name): Frontier Gap scoring tag")
 
@@ -17,6 +26,8 @@ def pytest_runtest_logreport(report):
         entry["outcome"] = "failed"
     elif report.skipped and report.when != "teardown":
         entry["outcome"] = "skipped"
+    if report.when == "teardown":
+        _save()
 
 
 def pytest_collection_modifyitems(items):
@@ -25,10 +36,8 @@ def pytest_collection_modifyitems(items):
         if not any(t.startswith(("ambiguity:", "cr:")) for t in tags):
             tags.append("base")
         _results.setdefault(item.nodeid, {"outcome": "collected", "tags": []})["tags"] = tags
+    _save()
 
 
 def pytest_sessionfinish(session):
-    path = os.environ.get("FG_RESULTS")
-    if path:
-        with open(path, "w") as f:
-            json.dump(_results, f, indent=1)
+    _save()

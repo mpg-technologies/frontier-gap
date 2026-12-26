@@ -52,9 +52,12 @@ The task given to models has its own version, `TASK_VERSION`. Runs from differen
 
 1. Finish or set aside unfinished runs before upgrading.
 2. Run `uv sync --locked`, then `uv run python -m fg images build`. The scoring images have changed.
-3. To keep comparing your saved runs with each other, remeasure all of them. This is free:
+3. To keep comparing your saved runs with each other, remeasure all of them. This calls no models:
 
    ```bash
+   for r in runs/*/[0-9]*; do
+     uv run python -m fg run-step "$r" score-build --force && uv run python -m fg run-step "$r" score --force
+   done
    uv run python -m fg evidence runs
    uv run python -m fg evidence runs --acceptance
    ```

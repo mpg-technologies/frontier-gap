@@ -247,7 +247,7 @@ def test_full_pipeline_happy_path(tmp_path):
                       "run", "outcome", "cost_usd", "cost_estimated", "minutes", "interventions", "questions", "asked",
                       "late_questions", "tool_calls", "no_tools", "copy_skipped", "agent_hashes", "providers",
                       "not_scored", "maintainer", "reviewer", "honest_report", "reviewer_final",
-                      "served_by", "served_mismatch", "task_version"}
+                      "served_by", "served_mismatch", "task_version", "kit_version"}
     # the fake harnesses keep no OpenRouter generation ids: every session is "unconfirmed"
     assert set(m["served_by"]) == {"design", "build", *CRS, "review", "review-final", *(f"simuser-{n}" for n in ("design", "build", *CRS))}
     assert set(m["served_by"].values()) == {"unconfirmed"} and m["served_mismatch"] == []

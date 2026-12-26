@@ -117,6 +117,12 @@ def _measure(root, v1, cfg, expected, initial, historical, card):
         if len(card["unmeasured"]) > MAX_UNMEASURED:
             raise ValueError(f"the probe could not measure {len(card['unmeasured'])} test checks "
                              f"({', '.join(card['unmeasured'])}); this is a gap in the scorer, not a low score")
+        earlier = [n for s in evidence["stages"].values() for n in s["features"]
+                   if n not in evidence["stages"]["CR5"]["features"]]
+        lost = sorted(n for n in earlier if evidence["stages"]["CR5"]["outcomes"][n] == "unmeasured")
+        if len(lost) > MAX_UNMEASURED:
+            raise ValueError(f"the probe could not repeat {len(lost)} regression checks on the final code "
+                             f"({', '.join(lost)}); this is a gap in the scorer, not a low score")
     stages, final = _stages(root, initial, cfg, expected, anchors, evidence)
     card["stages"] = stages
     if cfg["replay"]:

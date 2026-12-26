@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import fg
+from fg import sandbox
 from fg.run_artifacts import SCORECARD, saved_artifact
 
 
@@ -155,7 +156,9 @@ def _cmd_batch(a) -> int:
     if a.action == "list":
         for b in batches.load(pipeline.RUNS):
             left = batches.missing(pipeline.RUNS, b)
-            print(f"{b['name']}  {'finished' if not any(left.values()) else 'unfinished'}  " + ", ".join(
+            status = "unfinished" if any(left.values()) else \
+                "needs scoring" if batches.unscored(pipeline.RUNS, b) else "finished"
+            print(f"{b['name']}  {status}  " + ", ".join(
                 f"{c} {b['runs'] - n}/{b['runs']}" for c, n in left.items()))
         return 0
     if a.action == "left":  # for the batch script: how many runs a combination still needs
@@ -242,9 +245,10 @@ def _cmd_run(a) -> int:
     except ValueError as e:  # e.g. .env without OPENROUTER_API_KEY
         return _err(str(e))
     except ScorerUnavailable as e:
-        print(f"Scorer unavailable ({e}). The run is saved and resumable: fix Podman (`fg doctor`), then re-run "
-              "the same command.", file=sys.stderr)
-        return 1
+        print(f"STOPPED: scorer unavailable ({e}). The run is saved and resumable: fix the cause (`fg doctor` checks "
+              "Podman), then run the same command again. It measures again without paying for the step twice.",
+              file=sys.stderr)
+        return STOP_BATCH
     return 0
 
 
@@ -285,7 +289,7 @@ def _cmd_run_step(a) -> int:
         print(f"Podman unavailable ({e}). State is saved; fix Podman, then re-run the step.", file=sys.stderr)
         return 1
     except ScorerUnavailable as e:
-        print(f"Scorer unavailable ({e}). State is saved; fix Podman, then re-run the step.", file=sys.stderr)
+        print(f"Scorer unavailable ({e}). State is saved; fix the cause, then re-run the step.", file=sys.stderr)
         return 1
     except ValueError as e:
         return _err(str(e))
@@ -371,8 +375,10 @@ def main(argv: list[str] | None = None) -> int:
     ev = sub.add_parser("evidence", help="measure test effectiveness in offline Podman containers")
     ev.add_argument("root", type=Path, help="one tagged run or the runs directory")
     ev.add_argument("--acceptance", action="store_true", help="replay current hidden tests on CR tags")
+    ev.add_argument("--batch", metavar="NAME", help="only runs of this batch")
     ev.add_argument("--jobs", type=int, default=2)
     a = p.parse_args(argv)
+    sandbox.start()
 
     if a.cmd in PRIVATE_CMDS and not (a.cmd == "test" and a.tests) and not fg.has_private():
         return _err(fg.PRIVATE_MISSING)
@@ -382,7 +388,7 @@ def main(argv: list[str] | None = None) -> int:
         return calibrate(_podman_connection())
     if a.cmd == "evidence":
         from fg.evidence import batch
-        return batch(a.root.resolve(), a.jobs, a.acceptance, _podman_connection())
+        return batch(a.root.resolve(), a.jobs, a.acceptance, _podman_connection(), a.batch)
     if a.cmd == "test":
         from fg.runner import HIDDEN_TESTS, run_hidden_tests
         crs = [c for c in a.crs.split(",") if c]

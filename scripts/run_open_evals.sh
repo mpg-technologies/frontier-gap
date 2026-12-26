@@ -68,7 +68,8 @@ for combo in "${COMBOS[@]}"; do
 done
 
 log "scoring"
-fg evidence runs --acceptance || failed+=(evidence)
+fg evidence runs --batch "$BATCH" || failed+=(evidence)
+fg evidence runs --acceptance --batch "$BATCH" || failed+=(acceptance)
 fg compare runs --expanded --batch "$BATCH" --out "$OUT" || failed+=(compare)
 
 if [ "${#failed[@]}" -gt 0 ]; then

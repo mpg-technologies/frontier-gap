@@ -923,3 +923,71 @@ def test_claude_code_cost_is_estimated_only_outside_anthropic():
     opus = Role("x", "claude-code", "anthropic/claude-opus-5.5", Budget(None, None), "anthropic")
     open_model = Role("x", "claude-code", "qwen/qwen4-35b-a3b", Budget(None, None), "morph/fp8")
     assert not _estimated(opus, done) and _estimated(opus, cut_off) and _estimated(open_model, done)
+
+
+# -- scorer faults, long pauses and rescoring ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("fault", ["no file", "flagged"])
+@pytest.mark.parametrize("cmd,step", [("test", "score-build"), ("footprint", "CR1")])
+def test_a_scorer_fault_stops_the_run_instead_of_skipping_the_rest(tmp_path, cmd, step, fault):
+    w = World(tmp_path)
+    broken = [True]
+
+    class Faulty(Scorer):
+        def __call__(self, args, run_dir, **kw):
+            if args[0] == cmd and broken[0]:
+                if fault == "no file":
+                    return 124
+                out = {**PASS, "ok": False, "startup_error": "no route to PyPI", "infrastructure": True}
+                name = args[args.index("--out") + 1].removeprefix("/run/")
+                (Path(run_dir) / name).write_text(json.dumps(out if cmd == "test" else {"hidden": out}))
+                return 0
+            return super().__call__(args, run_dir, **kw)
+    w.scorer = Faulty()
+    with pytest.raises(ScorerUnavailable, match="hidden tests"):
+        run_pipeline(w.ctx())
+    state = load_state(w.run_dir)
+    assert state["steps"][step]["status"] == "running" and not state["done"] and not state["not_scored"]
+    paid = len(w.sent)
+    broken[0] = False
+    state = run_pipeline(w.ctx())
+    assert state["done"] and state["steps"]["CR5"]["outcome"] == "done"
+    assert not [m for n, m in w.sent[paid:] if n in ("design", "build")]  # what was paid for is kept
+
+
+def test_a_long_pause_does_not_use_up_the_build_budget(tmp_path):
+    w = World(tmp_path)
+    real = w.fake.script
+
+    def killed(container, argv, message):
+        if container.endswith("-build"):
+            raise KeyboardInterrupt
+        return real(container, argv, message)
+    w.fake.script = killed
+    with pytest.raises(KeyboardInterrupt):
+        run_pipeline(w.ctx())
+    w.fake.script = real
+    import time
+    c = w.ctx()
+    c.now = lambda: time.time() + 36_000
+    c.clock = lambda: time.monotonic() + 36_000
+    assert run_pipeline(c)["steps"]["build"]["outcome"] == "done"
+    assert meta(w.run_dir)["minutes"] < 5  # the pause is not reported as working time
+
+
+def test_rescoring_the_build_measures_the_build(tmp_path):
+    w = World(tmp_path)
+    run_pipeline(w.ctx())
+    seen = {}
+
+    class Look(Scorer):
+        def __call__(self, args, run_dir, **kw):
+            folder = Path(run_dir) / args[1].removeprefix("/run/")
+            seen[args[0]] = {p.name for p in folder.iterdir() if p.name != ".git"}
+            return super().__call__(args, run_dir, **kw)
+    w.scorer = Look()
+    run_step(w.ctx(), "score-build")
+    assert set(seen) == {"test", "quality", "mutation"}
+    for names in seen.values():
+        assert "app.py" in names and not any(n.startswith("change_") for n in names)

@@ -10,6 +10,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from fg import sandbox
 from fg.abstractions import single_use_abstractions
 
 TOOLS = {"radon": "radon==6.0.1", "ruff": "ruff==0.17.7", "mypy": "mypy==2.4.1", "vulture": "vulture==2.16"}
@@ -29,6 +30,8 @@ def source_files(app_dir: Path) -> list[Path]:
         if any(part in SKIP_DIRS or part.startswith(".") for part in rel.parts[:-1]):
             continue
         if p.name == "conftest.py" or p.name.startswith("test_") or p.name.endswith("_test.py"):
+            continue
+        if p.is_symlink():  # it could lead to a file that is not the project's
             continue
         out.append(p)
     return out
@@ -90,14 +93,24 @@ def _run(uvx: str | None, tool: list[str], cwd: Path, ok_codes=(0,)) -> str:
     if uvx is None:
         raise RuntimeError("uvx is not available")
     env = {k: v for k, v in os.environ.items() if k != "UV_OVERRIDE"}  # the project's pins are not the analysers'
-    proc = subprocess.run([uvx, "--quiet", *tool], cwd=cwd, capture_output=True, text=True, timeout=600, env=env)
+    if sandbox.active():
+        env["HOME"] = sandbox.HOME
+    proc = subprocess.run([uvx, "--quiet", *tool], cwd=cwd, capture_output=True, text=True, timeout=600, env=env,
+                          **sandbox.as_agent())  # a project's mypy settings can name plugins, which are code
     if proc.returncode not in ok_codes:
         raise RuntimeError(f"{tool[0]} exited {proc.returncode}: {(proc.stderr or proc.stdout)[-500:]}")
     return proc.stdout
 
 
 def quality(app_dir: Path, uvx: str | None = shutil.which("uvx")) -> dict:
-    app_dir = Path(app_dir).resolve()
+    if sandbox.active():  # the analysers run as the agent user, who cannot enter the run folder
+        from fg.runner import staged
+        with staged(Path(app_dir).resolve()) as local:
+            return _quality(local, uvx)
+    return _quality(Path(app_dir).resolve(), uvx)
+
+
+def _quality(app_dir: Path, uvx: str | None) -> dict:
     files = source_files(app_dir)
     rels = [p.relative_to(app_dir).as_posix() for p in files]
     code = {rel: p.read_text(errors="replace") for rel, p in zip(rels, files)}

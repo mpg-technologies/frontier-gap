@@ -64,6 +64,7 @@ package; only its exact version is then its own choice.
 before. It first shows how many runs it will start and what they should cost, from what saved runs cost, and asks.
 `--resume` finishes the last unfinished batch and pays only for what is left. If the last batch is unfinished, a plain
 start stops and asks for `--resume` or `--new`. Invalid runs are replaced. `fg batch list` shows every batch.
+A finished run without a score shows as `needs scoring`; `--resume` then only repeats the scoring, which is free.
 
 ```sh
 uv run python -m fg compare runs --expanded --batch 2026-12-26-a                          # one batch
@@ -139,7 +140,7 @@ uv run python -m fg evidence runs --acceptance --jobs 4
 uv run python -m fg compare runs --expanded --out reports/scoring-expanded.md --json runs/scoring-expanded.json
 ```
 
-Both evidence commands also accept a single tagged run directory. The first runs the submission's
+Both evidence commands also accept a single tagged run directory, or `--batch NAME` for one batch. The first runs the submission's
 pytest suite under a private FastAPI probe. The second reruns the cumulative hidden suite at the
 five maintenance tags. The initial build's base and ambiguity checks remain unchanged. Original
 footprints, legacy cards and reviewer results remain in place. Use `score --profile expanded`
@@ -152,7 +153,8 @@ are also injected in SQLite itself, for tests that restart only the storage laye
 test restarts anything, or a restart test never stored that kind of data, those faults earn zero. An app that opens
 its database again for every request has not restarted, so that alone earns nothing. Any other fault that no test exercises over HTTP is `unmeasured`: the
 rule may be tested directly in Python, which the probe cannot see. It is left out of the percentages and listed on the
-scorecard. More than two unmeasured faults out of 16 make the run incomplete. For faults exercised by the control, the worker replays the suite with one
+scorecard. More than two unmeasured faults out of 16 make the run incomplete, and so do more
+than two earlier faults that could not be measured again on the final code. For faults exercised by the control, the worker replays the suite with one
 altered API response behavior at a time. A detection requires a new test-call failure in
 a test that encountered the altered behavior. Failures already present in the control earn
 no credit. Test setup failures alone do not count as detections. Unexpected collection,

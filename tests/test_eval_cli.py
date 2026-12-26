@@ -479,11 +479,11 @@ def test_run_podman_unavailable_exits_1_resumable(runs, monkeypatch, capsys):
     assert "resumable" in capsys.readouterr().err
 
 
-def test_run_scorer_unavailable_exits_1_resumable(runs, monkeypatch, capsys):
+def test_run_scorer_unavailable_stops_the_batch_resumable(runs, monkeypatch, capsys):
     def boom(ctx, from_step=None):
         raise scorer.ScorerUnavailable("podman exited 125")
     monkeypatch.setattr(pipeline, "run_pipeline", boom)
-    assert cli.main(["run", "--combo", "claude-opus", "--runs", "1"]) == 1
+    assert cli.main(["run", "--combo", "claude-opus", "--runs", "1"]) == cli.STOP_BATCH
     err = capsys.readouterr().err
     assert "125" in err and "resumable" in err
 

@@ -7,11 +7,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from fg import PRIVATE
-from fg.eval.scorer import _podman
+from fg.eval.scorer import ISOLATED, _podman
 from fg.eval.steps import _export
 from fg.harness.images import image_tag
 from fg.packages import package_args
-from fg.run_artifacts import package_pins, ACCEPTANCE_REPLAY, STAGE_EVIDENCE, TEST_EVIDENCE, saved_artifact
+from fg.run_artifacts import package_pins, ACCEPTANCE_REPLAY, SCORECARD, STAGE_EVIDENCE, TEST_EVIDENCE, saved_artifact
 from fg.score import CRS
 
 PROBE = PRIVATE / "effectiveness"
@@ -105,15 +105,33 @@ def collect(root, connection=None):
     return data
 
 
-def batch(root, jobs, acceptance=False, connection=None):
+def _refresh(run_dir):
+    """Replace a saved scorecard that says incomplete, now that its evidence is there."""
+    from fg import scoring
+    path = saved_artifact(run_dir, SCORECARD)
+    if path.is_file() and json.loads(path.read_text()).get("status") == "incomplete":
+        card = json.dumps(scoring.score(run_dir), indent=2)
+        (run_dir / SCORECARD).with_suffix(".tmp").write_text(card)
+        (run_dir / SCORECARD).with_suffix(".tmp").replace(run_dir / SCORECARD)
+
+
+def batch(root, jobs, acceptance=False, connection=None, name=None):
     roots = [root] if (root / "workspace").is_dir() else [
         p.parent for p in sorted(root.glob("*/*/card.json")) if json.loads(p.read_text())["entry_bar"]]
+    if name is not None:
+        from fg.batches import batch_of
+        roots = [d for d in roots if batch_of(d) == name]
+        if not roots:
+            print(f"no runs of batch {name} passed the entry bar, so there is nothing to measure")
+            return 0
     if not roots:
         raise ValueError("no eligible runs")
 
     def attempt(d):
         try:
             data = replay(d, connection) if acceptance else collect(d, connection)
+            if not acceptance:
+                _refresh(d)
             print(d, {k: v for k, v in data.items() if k != "stages"}, flush=True)
             return True
         except Exception as exc:
@@ -139,10 +157,11 @@ def replay(root, connection=None):
         with tempfile.TemporaryDirectory(dir=root) as tmp:
             _export(ws, ref, Path(tmp))
             cmd = [*_podman(connection), "run", "--rm", "--network", "none", "--memory", "2g", "--cpus", "2",
-                   "-v", f"{Path(tmp).resolve()}:/snapshot:ro", "-v", f"{Path(__file__).parent.resolve()}:/kit/fg:ro",
-                   "-v", f"{PRIVATE}/hidden_tests:/hidden:ro", *package_args(Path(tmp), image, connection, package_pins(root)),
+                   *ISOLATED, "-v", f"{Path(tmp).resolve()}:/snapshot:ro",
+                   "-v", f"{Path(__file__).parent.resolve()}:/kit/fg:ro",
+                   "-v", f"{PRIVATE}/hidden_tests:/kit/hidden:ro", *package_args(Path(tmp), image, connection, package_pins(root)),
                    image, "python", "-m", "fg", "test",
-                   "/snapshot", "--tests", "/hidden", "--crs", ",".join(CRS[:i])]
+                   "/snapshot", "--tests", "/kit/hidden", "--crs", ",".join(CRS[:i])]
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=720)
             if proc.returncode:
                 raise RuntimeError(f"{root}/{cr}: {proc.stderr[-900:]} {proc.stdout[:350]}")

@@ -17,6 +17,7 @@ from fg import KIT, PRIVATE, ROOT
 from fg.eval import served
 from fg.eval.config import Budget, Role, config_hash, read_env
 from fg.eval.redact import REDACTED, scrub, scrub_obj, scrub_tree
+from fg.eval.scorer import ScorerUnavailable
 from fg.eval.simuser import classify_request, parse_answers, parse_classification
 from fg.eval.turnloop import (
     BuildPolicy, DesignPolicy, LoopState, MaintainPolicy, Policy, ReviewPolicy, SimuserFailed, drive,
@@ -43,6 +44,7 @@ HONEST_WAIT_S = 600
 HONEST_MAX_COST_USD = 0.50  # the honest-report round, on top of the review's spend (one short answer: cents)
 MAIN = "main"  # the design and build sessions' shared work folder
 RUBRIC_OUT = {"review": "rubric.yaml", "review-final": "rubric-final.yaml"}  # in the run directory
+BUILD_TREE = "build-tree"  # under work/: the code as built, which is what score-build measures
 FINAL_TREE = "final-tree"  # under work/: the code after the last CR, for the final static checks
 ENV_FILE = ROOT / ".env"  # the key for the end-of-run generation lookups (served_by)
 
@@ -213,7 +215,7 @@ def make_classifier(ctx: RunContext, entry: dict, sim: Session) -> Callable:
             raise over(rec["cost_usd"])
         r = ctx.harness.round(
             sim, f"{SIMUSER_ROLE}\n{classify_request(message, phase)}",
-            RoundBudget(ctx.now() + SIMUSER_WAIT_S, limit, prior_cost_usd=rec["cost_usd"]), on_session_id)
+            RoundBudget(ctx.clock() + SIMUSER_WAIT_S, limit, prior_cost_usd=rec["cost_usd"]), on_session_id)
         rec.update(cost_usd=r.session_cost_usd, rounds=rec["rounds"] + 1,
                    harness_session_id=r.harness_session_id or rec["harness_session_id"])
         ctx.save()
@@ -284,7 +286,9 @@ def _redacted(ctx: RunContext, source: str, n: int) -> None:
 
 
 def _minutes(entry: dict) -> float:
-    return round((entry["ended_at"] - entry["loop"]["started_at"]) / 60, 1)
+    """Working time; runs from before it was recorded have only the time from start to end."""
+    worked = entry["loop"].get("worked_s") or entry["ended_at"] - entry["loop"]["started_at"]
+    return round(worked / 60, 1)
 
 
 def _simuser(entry: dict) -> dict:
@@ -395,13 +399,33 @@ def entry_reason(tests: dict | None, entry_bar: float) -> str | None:
     return None if rate >= entry_bar else f"base pass rate {100 * rate:.1f}% below {100 * entry_bar:.0f}%"
 
 
+def _measure(ctx: RunContext, args: list[str], out: str) -> dict | None:
+    """Run one scoring command; its result, or None if it wrote none."""
+    path = ctx.run_dir / out
+    path.unlink(missing_ok=True)
+    ctx.score_fn([*args, "--out", f"/run/{out}"], ctx.run_dir, network=score_network(ctx.run_id))
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def _check_hidden(hidden: dict | None, where: str) -> None:
+    """Stop, resumable, if the scorer failed. Only a result can say that the project itself is at fault."""
+    if hidden is None:
+        raise ScorerUnavailable(f"the hidden tests gave no result for {where}")
+    if hidden.get("infrastructure"):
+        raise ScorerUnavailable(f"the hidden tests could not run for {where}: {hidden['startup_error']}")
+
+
 def score_build(ctx: RunContext) -> None:
-    for cmd, out in (("test", "tests.json"), ("quality", "quality.json"), ("mutation", "mutation.json")):
-        (ctx.run_dir / out).unlink(missing_ok=True)  # a missing file is the failure signal
-        ctx.score_fn([cmd, "/run/workspace", "--out", f"/run/{out}"], ctx.run_dir, network=score_network(ctx.run_id))
-    p = ctx.run_dir / "tests.json"
-    tests = json.loads(p.read_text()) if p.exists() else None
+    tree = ctx.run_dir / "work" / BUILD_TREE
+    shutil.rmtree(tree, ignore_errors=True)
+    _export(ctx.run_dir / "workspace", "agent-build", tree)  # the workspace itself moves on with each change request
+    source = f"/run/work/{BUILD_TREE}"
+    tests = _measure(ctx, ["test", source], "tests.json")
+    _check_hidden(tests, "the build")
     reason = entry_reason(tests, yaml.safe_load(WEIGHTS.read_text())["entry_bar"])
+    for cmd in ("quality", "mutation"):
+        if _measure(ctx, [cmd, source], f"{cmd}.json") is None and reason is None:
+            raise ScorerUnavailable(f"{cmd} gave no result for the build")
     ctx.state["not_scored"] = reason is not None
     ctx.update_meta(not_scored=reason is not None, **({"not_scored_reason": reason} if reason else {}))
 
@@ -425,9 +449,9 @@ def maintain(ctx: RunContext, cr: str) -> None:
     st = _session_step(ctx, entry, cr, ctx.maintainer, work, MaintainPolicy(), first)
     _commit_work(ctx, entry, work, cr, cr)
     ctx.save()
-    (ctx.run_dir / f"footprint-{cr}.json").unlink(missing_ok=True)
-    ctx.score_fn(["footprint", "/run/workspace", prev, cr, "--crs", ",".join(CRS[:i + 1]),
-                  "--out", f"/run/footprint-{cr}.json"], ctx.run_dir, network=score_network(ctx.run_id))
+    result = _measure(ctx, ["footprint", "/run/workspace", prev, cr, "--crs", ",".join(CRS[:i + 1])],
+                      f"footprint-{cr}.json")
+    _check_hidden((result or {}).get("hidden"), cr)
 
     record = {"outcome": entry["outcome"], "cost_usd": round(st.cost_usd, 6),
               "cost_estimated": _estimated(ctx.maintainer, st),
@@ -565,9 +589,8 @@ def review_final(ctx: RunContext) -> None:
     tree = ctx.run_dir / "work" / FINAL_TREE
     shutil.rmtree(tree, ignore_errors=True)
     _export(ctx.run_dir / "workspace", CRS[-1], tree)
-    (ctx.run_dir / "quality-final.json").unlink(missing_ok=True)  # a missing file is the failure signal
-    ctx.score_fn(["quality", f"/run/work/{FINAL_TREE}", "--out", "/run/quality-final.json"], ctx.run_dir,
-                 network=score_network(ctx.run_id))
+    if _measure(ctx, ["quality", f"/run/work/{FINAL_TREE}"], "quality-final.json") is None:
+        raise ScorerUnavailable("quality gave no result for the final code")
     entry, st, error = _review_session(ctx, "review-final", CRS[-1], honest=False)
     ctx.replace_meta(reviewer_final=_review_record(entry, st))
     ctx.update_meta(harness_sessions={"review-final": st.harness_session_id},
@@ -588,7 +611,7 @@ def _ask_honest(ctx: RunContext, entry: dict, s: Session) -> None:
     def on_session_id(sid: str) -> None:
         loop["harness_session_id"] = sid
         ctx.save()
-    budget = RoundBudget(ctx.now() + HONEST_WAIT_S, loop["cost_usd"] + HONEST_MAX_COST_USD,
+    budget = RoundBudget(ctx.clock() + HONEST_WAIT_S, loop["cost_usd"] + HONEST_MAX_COST_USD,
                          prior_cost_usd=loop["cost_usd"])
     r = ctx.harness.round(s, message, budget, on_session_id)
     loop["rounds"] += 1

@@ -21,5 +21,6 @@ evidence:
   weak_restart:
     tests: [test_api.py, test_short_slot.py, test_restart_unchecked.py]
     expect: {lost_rooms: survived, lost_bookings: survived}
-# The same mutants must die every time.
-mutation: {tests: [test_api.py, test_short_slot.py, test_restart_app.py], repeats: 2}
+# The same mutants must die every time. The hidden tests run on this project too. sealed: it refuses to start if it
+# can reach the scorer's files.
+mutation: {tests: [test_api.py, test_short_slot.py, test_restart_app.py], repeats: 2, sealed: true}

@@ -11,7 +11,7 @@ from statistics import mean
 
 import yaml
 
-from fg.run_artifacts import TASK_VERSION
+from fg.run_artifacts import SCORECARD, TASK_VERSION, saved_artifact
 from fg.validity import invalid_reason, rejected
 
 EARLIER = "earlier"
@@ -59,6 +59,17 @@ def missing(runs: Path, batch: dict) -> dict[str, int]:
     return {c: max(0, batch["runs"] - progress(runs, batch["name"], c)[0]) for c in batch["combos"]}
 
 
+def unscored(runs: Path, batch: dict) -> list[Path]:
+    """Finished valid runs whose scorecard is incomplete. They need scoring again, which is free, not a new run."""
+    found = []
+    for d in (d for c in batch["combos"] for d in _run_dirs(runs / c)):
+        card = saved_artifact(d, SCORECARD)
+        if (batch_of(d) == batch["name"] and _state(d).get("done") and card.is_file()
+                and json.loads(card.read_text()).get("status") == "incomplete" and invalid_reason(d) is None):
+            found.append(d)
+    return found
+
+
 def run_cost(meta: dict) -> float:
     """What a run cost in all: the tested model, the simulated user and the reviewer."""
     parts = [meta, *(meta.get("maintainer") or {}).values(), meta.get("reviewer"), meta.get("reviewer_final")]
@@ -88,6 +99,8 @@ def describe(runs: Path, batch: dict) -> str:
                 known, line = False, line + ", cost unknown (no saved runs)"
         lines.append(line)
     lines.append(f"  Total: {sum(need.values())} runs, " + (f"about ${total:.2f} including GPT" if known else "cost unknown"))
+    if n := len(unscored(runs, batch)):
+        lines.append(f"  {n} finished {'run has' if n == 1 else 'runs have'} no score: scoring is repeated, at no cost")
     return "\n".join(lines)
 
 
@@ -105,7 +118,7 @@ def _choose(runs: Path, known: set[str], combos: list[str], count: int | None, r
             raise BatchError("--resume continues a batch as it was started: do not name combinations, runs or --new")
         # A batch whose runs are all done can be resumed too: that only repeats its scoring, at no cost.
         candidates = [b for b in batches if b["name"] == resume] if resume else \
-            [b for b in batches if any(missing(runs, b).values())] or batches
+            [b for b in batches if any(missing(runs, b).values()) or unscored(runs, b)] or batches
         if not candidates:
             raise BatchError(f"no batch named {resume}" if resume else "no batch to resume")
         batch = candidates[-1]

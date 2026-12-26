@@ -97,6 +97,22 @@ def test_a_finished_batch_can_be_scored_again_without_asking(tmp_path):
     assert start(tmp_path, combos=(), count=None, resume="", yes=False) == b
 
 
+def test_a_finished_run_without_a_score_needs_scoring_not_a_new_run(tmp_path, capsys, monkeypatch):
+    from fg.eval import pipeline
+    old = start(tmp_path, count=1)
+    d = add(tmp_path, "x", 1, old["name"])
+    (d / "scorecard.json").write_text('{"status": "incomplete", "reason": "test evidence failed"}')
+    new = start(tmp_path, count=1)
+    add(tmp_path, "x", 2, new["name"])
+    assert batches.missing(tmp_path, old) == {"x": 0} and batches.unscored(tmp_path, old) == [d]
+    assert start(tmp_path, combos=(), count=None, resume="", yes=False) == old  # free: nobody is asked
+    assert "1 finished run has no score" in capsys.readouterr().err
+    monkeypatch.setattr(pipeline, "RUNS", tmp_path)
+    assert cli.main(["batch", "list"]) == 0
+    listed = capsys.readouterr().out.splitlines()
+    assert "needs scoring" in listed[0] and "  finished" in listed[1]
+
+
 def test_batch_from_another_task_version_is_not_resumed(tmp_path, monkeypatch):
     start(tmp_path)
     monkeypatch.setattr(batches, "TASK_VERSION", 99)
@@ -167,6 +183,9 @@ def test_the_script_repeats_stops_and_resumes(tmp_path):
     assert code == 2 and "--resume" in out and count() == [1, 0]
     code, out = script("--resume", "--yes", RUNS="")
     assert code == 0 and count() == [2, 2] and "3 runs, about $1.50" in out
+    calls = [ln for ln in out.splitlines() if ln.startswith("CALL evidence")]
+    name = json.loads(next((tmp_path / "runs/.batches").iterdir()).read_text())["name"]
+    assert calls == [f"CALL evidence runs --batch {name}", f"CALL evidence runs --acceptance --batch {name}"]
     code, out = script("--yes", *combos)  # the same combinations again: a second full batch
     assert code == 0 and count() == [4, 4] and "--batch" in out
     assert len(list((tmp_path / "runs/.batches").iterdir())) == 2

@@ -58,7 +58,8 @@ class RunContext:
     containers: Containers
     score_fn: Callable = run_fg
     evidence_fn: Callable = collect  # test evidence for the scorecard
-    now: Callable[[], float] = time.time
+    now: Callable[[], float] = time.time  # for the record
+    clock: Callable[[], float] = time.monotonic  # for time limits: stands still while the computer sleeps
     batch: str | None = None  # the batch a new run belongs to; a resumed run keeps its own
     progress: Callable[[str], None] = field(default=lambda _message: None, repr=False)
     state: dict = field(init=False)
@@ -152,7 +153,7 @@ class RunContext:
     def harness(self) -> Harness:
         """The run's one Harness: every role runs in the agent image; the adapter comes from each session's role."""
         if self._harness is None:
-            self._harness = Harness(self.containers, self.cfg.prices, images.image_tag("agent"), now=self.now)
+            self._harness = Harness(self.containers, self.cfg.prices, images.image_tag("agent"), now=self.clock)
         return self._harness
 
     def session(self, name: str, role: Role, work: Path, judge: bool = False) -> Session:

@@ -75,7 +75,8 @@
 
 ## Rulings (Task 9, steps and pipeline)
 
-- **A session's time limit is wall-clock from the session's start, downtime included.** The deadline is
+- **Replaced December 26, 2026: only time spent in rounds now counts (`worked_s`), so a pause costs nothing.** The
+  original ruling: a session's time limit is wall-clock from the session's start, downtime included. The deadline is
   `started_at + max_minutes` from the saved turn-loop state, so time the kit was down (killed, laptop asleep)
   counts, as the spec's "when the session passes its time limit" reads. Cost: a long kit outage can end a resumed
   session at once as `budget` (its work folder is still committed and scored).

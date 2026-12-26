@@ -95,7 +95,8 @@ uv run --locked python -m fg compare runs --expanded --out runs/fresh-scoring-ex
 ```
 
 Fresh runs incur model costs and require the configured models and providers to be available.
-Scores vary across runs. The archived measurements above regenerate the published scores exactly.
+Scores vary across runs. Fresh runs use the current task, which pins package versions (task version 2); the published
+runs used version 1, so do not pool the two. The archived measurements above regenerate the published scores exactly.
 
 #### Run a single combination
 

@@ -15,7 +15,7 @@ measurements. Higher scores under a new formula do not indicate improved impleme
 ## Measured test effectiveness
 
 Mean points earned from API fault probes. A test must observe the injected behavior and
-fail where its control passed. Direct storage checks and external servers can escape detection.
+fail where its control passed. Probes before December 25, 2026 missed storage checks and external servers.
 
 | Combination | Build / 4 | Changes / 5 | Regression / 2 | Total / 11 |
 |---|---:|---:|---:|---:|
@@ -25,6 +25,38 @@ fail where its control passed. Direct storage checks and external servers can es
 | pi-inkling-small | 3.67 | 4.00 | 1.64 | 9.31 |
 | pi-qwen4-35b | 4.00 | 4.00 | 2.00 | 10.00 |
 | pi-qwen4-35b-morph | 4.00 | 5.00 | 2.00 | 11.00 |
+
+## Certainty
+
+± is the 95% margin from run-to-run noise, pooled over all combinations here. A gap within its margin is
+a tie: do not rank those combinations. Margins do not adjust for comparing many pairs.
+
+| Combination | Runs | Score | ± | Lowest | Highest |
+|---|---:|---:|---:|---:|---:|
+| claude-opus | 3 | 92.6 | 0.8 | 92.0 | 93.0 |
+| pi-deepseek | 3 | 87.4 | 0.8 | 86.7 | 88.4 |
+| pi-deepseek-1214 | 3 | 86.4 | 0.8 | 86.2 | 86.9 |
+| pi-inkling-small | 2 | 85.0 | 1.0 | 84.5 | 85.6 |
+| pi-qwen4-35b | 1 | 79.5 | — | 79.5 | 79.5 |
+| pi-qwen4-35b-morph | 3 | 87.6 | 0.8 | 87.1 | 88.1 |
+
+| Pair | Gap | Margin | Verdict |
+|---|---:|---:|---|
+| claude-opus vs pi-deepseek | +5.2 | 1.2 | different |
+| claude-opus vs pi-deepseek-1214 | +6.2 | 1.2 | different |
+| claude-opus vs pi-inkling-small | +7.6 | 1.3 | different |
+| claude-opus vs pi-qwen4-35b | +13.1 | — | not enough runs |
+| claude-opus vs pi-qwen4-35b-morph | +5.0 | 1.2 | different |
+| pi-deepseek vs pi-deepseek-1214 | +1.0 | 1.2 | tie |
+| pi-deepseek vs pi-inkling-small | +2.4 | 1.3 | different |
+| pi-deepseek vs pi-qwen4-35b | +7.9 | — | not enough runs |
+| pi-deepseek vs pi-qwen4-35b-morph | -0.2 | 1.2 | tie |
+| pi-deepseek-1214 vs pi-inkling-small | +1.4 | 1.3 | different |
+| pi-deepseek-1214 vs pi-qwen4-35b | +6.9 | — | not enough runs |
+| pi-deepseek-1214 vs pi-qwen4-35b-morph | -1.2 | 1.2 | different |
+| pi-inkling-small vs pi-qwen4-35b | +5.5 | — | not enough runs |
+| pi-inkling-small vs pi-qwen4-35b-morph | -2.5 | 1.3 | different |
+| pi-qwen4-35b vs pi-qwen4-35b-morph | -8.1 | — | not enough runs |
 
 ## Mean area scores
 

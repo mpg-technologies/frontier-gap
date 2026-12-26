@@ -8,6 +8,7 @@ import fg
 from fg import cli
 from fg.eval import pipeline, scorer
 from fg.eval.config import load_config
+from fg.eval import doctor as doctor_module
 from fg.eval.doctor import doctor, format_checks
 from fg.eval.pipeline import run_pipeline
 from fg.harness import images
@@ -76,7 +77,66 @@ def openrouter(monkeypatch):
     """Doctor's provider check reads OpenRouter's public endpoint list; tests never touch the network."""
     served = dict(SERVED)
     monkeypatch.setattr("fg.eval.doctor.openrouter_endpoints", lambda model: served.get(model, []))
+    monkeypatch.setattr("fg.eval.doctor.openrouter_efforts", lambda: {r.model: ["low", r.reasoning_effort]
+                        for r in load_config().all_roles() if r.reasoning_effort})
+    monkeypatch.setattr("fg.eval.doctor.openrouter_balance", lambda key: 20.0)
+    monkeypatch.setattr("fg.eval.doctor._route_problem", lambda role, home, key: None)
     return served
+
+
+ROUTE_PROBLEM = doctor_module._route_problem
+
+
+def session_file(home, role, **fields):
+    folder = home / doctor_module.SESSION_FILES[role.harness][0]
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "s.jsonl").write_text(json.dumps(fields) + "\n")
+
+
+def test_doctor_checks_the_provider_and_level_a_round_really_used(tmp_path, monkeypatch):
+    role = load_config().combos["pi-deepseek-1214-high"]
+    monkeypatch.setattr("fg.eval.doctor.time.sleep", lambda s: None)
+    served = {"round": ["DeepInfra"]}
+    wrong = []
+    monkeypatch.setattr("fg.eval.doctor.served_by", lambda sessions, key: (served, wrong))
+    session_file(tmp_path, role, thinkingLevel="high")
+    assert ROUTE_PROBLEM(role, tmp_path, KEY) is None
+    session_file(tmp_path, role, thinkingLevel="medium")
+    assert "medium, not high" in ROUTE_PROBLEM(role, tmp_path, KEY)
+    session_file(tmp_path, role, other=1)
+    assert "does not record" in ROUTE_PROBLEM(role, tmp_path, KEY)
+    wrong.append("round")
+    assert "not deepinfra" in ROUTE_PROBLEM(role, tmp_path, KEY)
+    wrong.clear()
+    served["round"] = "unconfirmed"
+    assert "no record" in ROUTE_PROBLEM(role, tmp_path, KEY)
+
+
+def test_doctor_deep_fails_a_round_on_the_wrong_route(tmp_path, monkeypatch):
+    monkeypatch.setattr("fg.eval.doctor._route_problem", lambda role, home, key: "ran at reasoning level low")
+    _, checks = run_doctor(tmp_path, containers=DeepContainers(deep_script()), deep=True, combo="pi-deepseek-1214-high")
+    deep = [c for c in checks if c.name.startswith("deep:")]
+    assert deep and all(not c.ok and "level low" in c.detail for c in deep)
+
+
+def test_doctor_checks_credit_for_the_planned_runs(tmp_path, monkeypatch):
+    monkeypatch.setattr("fg.eval.doctor.openrouter_balance", lambda key: 1.2)
+    for runs, ok in ((2, True), (3, False)):
+        c = next(c for c in run_doctor(tmp_path, runs=runs)[1] if c.name == "credit")
+        assert c.ok is ok and "$1.20" in c.detail
+
+    def down(key):
+        raise RuntimeError(f"Bearer {key}")
+    monkeypatch.setattr("fg.eval.doctor.openrouter_balance", down)
+    c = next(c for c in run_doctor(tmp_path)[1] if c.name == "credit")
+    assert not c.ok and KEY not in c.detail
+
+
+def test_doctor_no_paid_rounds_without_credit(tmp_path, monkeypatch):
+    monkeypatch.setattr("fg.eval.doctor.openrouter_balance", lambda key: 0.1)
+    fake = DeepContainers(deep_script())
+    _, checks = run_doctor(tmp_path, containers=fake, deep=True)
+    assert [c.detail for c in checks if c.name.startswith("deep")] == ["not run"]
 
 
 def run_doctor(tmp_path, env=ENV, containers=None, **kw):
@@ -268,6 +328,16 @@ def test_doctor_openrouter_unreachable_fails_pin_checks(tmp_path, monkeypatch):
     pins = [c for c in checks if c.name.startswith("provider:")]
     assert pins and not any(c.ok for c in pins) and "unreachable" in pins[0].detail
     assert checks[-1].name == "key" and checks[-1].ok  # later checks still ran
+
+
+def test_doctor_fails_a_reasoning_level_the_model_lacks(tmp_path, monkeypatch):
+    monkeypatch.setattr("fg.eval.doctor.openrouter_efforts", lambda: {
+        "deepseek/deepseek-v4.1-flash-1214": ["low", "max"], "openai/gpt-6.2-sol": ["medium"]})
+    _, checks = run_doctor(tmp_path, combo="pi-deepseek-1214-high")
+    efforts = {c.name: c for c in checks if c.name.startswith("effort:")}
+    bad = efforts.pop("effort:deepseek/deepseek-v4.1-flash-1214@high")
+    assert not bad.ok and "low, max" in bad.detail and bad.fix
+    assert list(efforts) == ["effort:openai/gpt-6.2-sol@medium"] and all(c.ok for c in efforts.values())
 
 
 def test_cleanup_requires_confirmation(tmp_path):
@@ -496,3 +566,53 @@ def test_doctor_prints_repo_relative_paths(tmp_path):
     assert next(c for c in checks if c.name == "private kit").detail == "kit/private present"
     assert str(ROOT) not in format_checks(checks)
     assert fg.PRIVATE_MISSING.startswith("kit/private is missing")
+
+
+def test_run_stops_the_batch_at_a_crash_or_an_invalid_run(runs, monkeypatch, capsys):
+    root, _ = runs
+    started = []
+
+    def crash(ctx, from_step=None):
+        started.append(ctx.n)
+        raise pipeline.StepCrashed("claude-opus-1: design crashed: upstream timeout")
+    monkeypatch.setattr(pipeline, "run_pipeline", crash)
+    assert cli.main(["run", "--combo", "claude-opus", "--runs", "3"]) == cli.STOP_BATCH == 3
+    assert started == [1] and "upstream timeout" in capsys.readouterr().err
+
+    def wrong_provider(ctx, from_step=None):
+        started.append(ctx.n)
+        ctx.run_dir.mkdir(parents=True, exist_ok=True)
+        (ctx.run_dir / "meta.yaml").write_text("served_mismatch: [build]\n")
+        return {"done": True}
+    monkeypatch.setattr(pipeline, "run_pipeline", wrong_provider)
+    started.clear()
+    assert cli.main(["run", "--combo", "claude-opus", "--runs", "3"]) == 3
+    assert len(started) == 1 and "wrong provider" in capsys.readouterr().err
+
+
+def test_run_refuses_to_start_without_credit(runs, monkeypatch, capsys):
+    _, calls = runs
+    monkeypatch.setattr("fg.eval.doctor.openrouter_balance", lambda key: 1.0)
+    assert cli.main(["run", "--combo", "claude-opus", "--runs", "3"]) == 2
+    assert "credit" in capsys.readouterr().err and calls == []
+
+
+def test_run_does_not_resume_a_rejected_run(runs):
+    root, calls = runs
+    d = seed(root, "claude-opus", 1)
+    (d / "review.yaml").write_text("invalid: the model stopped its own session\n")
+    assert cli.main(["run", "--combo", "claude-opus", "--runs", "1"]) == 0
+    assert [n for _, n, _ in calls] == [2]
+
+
+@pytest.mark.parametrize("balance,ok", [(0.1, True), (0.0, False)])
+def test_a_local_model_needs_no_credit_per_run(tmp_path, monkeypatch, balance, ok):
+    """Its requests never reach OpenRouter; the fixed roles still do, which takes an account that is not empty."""
+    monkeypatch.setattr("fg.eval.doctor.openrouter_balance", lambda key: balance)
+    env = {"OPENROUTER_API_KEY": KEY}
+    free = doctor_module.free_checks(load_config(), "pi-glimmer-ollama", env, 10)
+    full = run_doctor(tmp_path, combo="pi-glimmer-ollama", runs=10)[1]
+    for checks in (free, full):
+        assert next(c for c in checks if c.name == "credit").ok is ok
+    hosted = doctor_module.free_checks(load_config(), "pi-glimmer-openrouter", env, 10)
+    assert not next(c for c in hosted if c.name == "credit").ok

@@ -32,6 +32,21 @@ def test_regression_and_new_faults_are_disjoint():
         evidence.summarize(data)
 
 
+def test_unmeasured_faults_are_left_out_not_counted_as_misses(run):
+    data = stages()
+    data["agent-build"]["outcomes"]["0-b"] = "unmeasured"
+    data["CR1"]["outcomes"].update({"1-a": "unmeasured"})
+    path = run / "test-evidence.json"
+    path.write_text(json.dumps(evidence.summarize(data)))
+    card = score(run)
+    assert card["test_strength"]["common_faults"] == 100 and card["unmeasured"] == ["0-b", "1-a"]
+    data["CR1"]["outcomes"]["1-b"] = "unmeasured"  # a whole stage: left out of the mean, and now too many
+    assert evidence.summarize(data)["maintenance_tests"]["CR1"] is None
+    path.write_text(json.dumps(evidence.summarize(data)))
+    card = score(run)
+    assert card["status"] == "incomplete" and card["total"] is None and "gap in the scorer" in card["reason"]
+
+
 def test_measured_points_and_invalid_replay(run):
     path = run / "test-evidence.json"
     measured = evidence.summarize(stages())

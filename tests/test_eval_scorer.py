@@ -22,6 +22,20 @@ def test_argv_has_no_host_env_and_mounts():
     assert with_conn[:4] == ["podman", "--connection", "harness", "run"]
 
 
+def test_scorer_installs_the_runs_pinned_packages(tmp_path):
+    assert not any("UV_OVERRIDE" in a for a in scorer.podman_argv(["test"], tmp_path, Path("/k"), None))
+    (tmp_path / "packages.txt").write_text("fastapi==1.0\n")
+    assert "UV_OVERRIDE=/run/packages.txt" in scorer.podman_argv(["test"], tmp_path, Path("/k"), None)
+
+
+def test_contract_and_pins_agree():
+    import re
+    pins = {ln for ln in (scorer.ROOT / "kit/task/packages.txt").read_text().splitlines() if ln and ln[0] != "#"}
+    assert all(re.fullmatch(r"[a-z0-9-]+==[0-9.]+", p) for p in pins)
+    named = set(re.findall(r"`([a-z]+==[0-9.]+)`", (scorer.ROOT / "kit/task/contract.md").read_text()))
+    assert len(named) == 5 and named <= pins
+
+
 def test_score_runs_with_only_the_scorers_kit_mounts(tmp_path):
     shutil.copytree(scorer.ROOT / "fg", tmp_path / "fg", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(scorer.ROOT / "kit" / "scoring", tmp_path / "kit" / "scoring")

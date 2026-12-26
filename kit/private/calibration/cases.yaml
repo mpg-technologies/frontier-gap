@@ -1,0 +1,25 @@
+# Projects with known results. `fg calibrate` builds each from ../reference plus the listed test files and checks that
+# the scorer reports exactly this. Every fault not named here must be "caught".
+evidence:
+  normal: {tests: [test_api.py, test_short_slot.py, test_restart_app.py]}
+  middleware: {tests: [test_api.py, test_short_slot.py, test_restart_app.py], middleware: true}
+  storage_restart: {tests: [test_api.py, test_short_slot.py, test_restart_storage.py]}
+  process_restart: {tests: [test_api.py, test_short_slot.py, test_restart_process.py]}
+  # A real gap in the tests: no test restarts anything.
+  no_restart:
+    tests: [test_api.py, test_short_slot.py]
+    expect: {lost_rooms: unexercised, lost_bookings: unexercised}
+  # Restarts, but only ever with rooms: nothing checks that bookings survive.
+  rooms_only_restart:
+    tests: [test_api.py, test_short_slot.py, test_restart_rooms.py]
+    expect: {lost_bookings: unexercised}
+  # The rule is tested, but not over HTTP, so the probe cannot tell: never a miss.
+  rule_tested_in_python:
+    tests: [test_api.py, test_short_slot_in_python.py, test_restart_app.py]
+    expect: {short_slot: unmeasured}
+  # Restarts but never looks at the data afterwards.
+  weak_restart:
+    tests: [test_api.py, test_short_slot.py, test_restart_unchecked.py]
+    expect: {lost_rooms: survived, lost_bookings: survived}
+# The same mutants must die every time.
+mutation: {tests: [test_api.py, test_short_slot.py, test_restart_app.py], repeats: 2}

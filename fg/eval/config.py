@@ -67,6 +67,9 @@ class Price:
 HARNESS_API = {"claude-code": "messages", "pi": "chat/completions", "codex": "responses"}
 HARNESSES = tuple(HARNESS_API)
 EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+# What each harness's own switch accepts (Codex passes any level through); the model's list is checked by `fg doctor`.
+HARNESS_EFFORTS = {"claude-code": ("low", "medium", "high", "xhigh", "max"),
+                   "pi": ("none", "minimal", "low", "medium", "high", "xhigh"), "codex": EFFORTS}
 
 
 @dataclass
@@ -155,6 +158,9 @@ def _role(name: str, spec: dict, defaults: dict, where: str, backends: dict[str,
     effort = spec.get("reasoning_effort")
     if effort is not None and effort not in EFFORTS:
         raise ConfigError(f"{where}: reasoning_effort {effort!r} is not one of {', '.join(EFFORTS)}")
+    if effort is not None and effort not in HARNESS_EFFORTS[spec["harness"]]:
+        raise ConfigError(f"{where}: {spec['harness']} has no reasoning_effort {effort!r}; it accepts "
+                          f"{', '.join(HARNESS_EFFORTS[spec['harness']])}")
     return Role(name, spec["harness"], spec["model"],
                 Budget(spec.get("max_minutes", defaults.get("max_minutes")),
                        spec.get("max_cost_usd", defaults.get("max_cost_usd"))),

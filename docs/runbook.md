@@ -151,7 +151,10 @@ uv run python -m fg doctor --deep           # also one tiny real round per combo
 uv run python -m fg run --combo pi-deepseek --runs 3
 ```
 
-`fg run` and `fg run-step` refuse (exit 2) when the key or any image is missing, before anything starts. Run
+`fg run` and `fg run-step` refuse (exit 2) when the key or any image is missing, before anything starts. `fg run` also
+refuses when a provider does not serve its model, a model lacks its reasoning level, or the OpenRouter balance is
+below $0.50 per run. `fg doctor --deep` goes further: it sends one small paid request per model and checks which
+provider served it and which reasoning level it ran at. Run
 steps, in order: `design`, `build`, `score-build`, `CR1` to `CR5`, `review`, `review-final`, `score`. Output goes to
 `runs/<combo>/<n>/`. `--runs 3` means three new attempts: a failed run is never re-rolled.
 
@@ -170,6 +173,11 @@ it names, so the build, the change requests and the first review are kept).
 **Resuming (kill-safe).** If the process dies (Ctrl-C, laptop sleep) or Podman goes away, the run is saved and `fg
 run` exits. Re-run the same command: unfinished runs of that combo resume first, on the same home and work folders,
 and an interrupted message is sent once more. Then `--runs` new ones start. To resume only, pass `--runs 0`.
+
+**Crashes stop the batch.** When a step crashes (provider, harness or simulated user), `fg run` saves the run, starts
+nothing else and exits 3. It does the same when a finished run was served by the wrong provider. Running the same
+command again retries the crashed step from its start. If the model caused the crash itself, do not retry it, since
+that would give it a second chance: accept or reject the step in `review.yaml` (see [scoring](scoring.md)).
 
 **Re-running a step.** `fg run-step runs/<combo>/<n> <step>` and `fg run --from-step S` refuse when step S or any
 later step is already done: re-running discards its sessions, work folders and commits, and the workspace goes back to

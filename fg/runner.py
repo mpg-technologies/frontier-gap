@@ -29,7 +29,8 @@ def free_port() -> int:
 
 # Agent code is untrusted: it gets only these variables from the operator's environment, never keys or tokens.
 PASSTHROUGH = ("HOME", "USER", "LANG", "LC_ALL", "TMPDIR", "TZ", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
-               "http_proxy", "https_proxy", "no_proxy", "SSL_CERT_FILE", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "UV_OFFLINE", "UV_NO_BUILD")
+               "http_proxy", "https_proxy", "no_proxy", "SSL_CERT_FILE", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "UV_OFFLINE", "UV_NO_BUILD",
+               "UV_OVERRIDE")
 
 
 def safe_env(extra: dict | None = None) -> dict:

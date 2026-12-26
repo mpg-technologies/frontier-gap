@@ -9,6 +9,7 @@ from pathlib import Path
 
 import fg
 from fg import ROOT
+from fg.run_artifacts import PACKAGES, package_pins
 
 CONTAINERFILE = fg.KIT / "containers" / "scorer" / "Containerfile"
 LOCKFILE = ROOT / "uv.lock"
@@ -61,6 +62,7 @@ def podman_argv(fg_args: list[str], run_dir: Path, kit_root: Path, connection: s
     mounts = [x for d in KIT_MOUNTS for x in ("-v", f"{Path(kit_root) / d}:/kit/{d}:ro")]
     return [*_podman(connection), "run", "--rm", *(["--name", name] if name else []),
             "--memory", "4g", "--cpus", "2", "-e", "UV_CACHE_DIR=/tmp/uv", *_network_args(network),
+            *(["-e", f"UV_OVERRIDE=/run/{PACKAGES}"] if package_pins(run_dir) else []),
             *mounts, "-v", "/dev/null:/kit/.env:ro", "-v", f"{run_dir}:/run:rw", "-w", "/kit",
             scorer_image(), "python", "-m", "fg", *fg_args]
 

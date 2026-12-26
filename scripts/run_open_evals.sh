@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
-# Run the three open-model evals on the Claude Code harness, one after another, then score them.
+# Run a batch: several combos from kit/eval/combos.yaml one after another, then score them.
 #
-#   scripts/run_open_evals.sh        # 5 runs per combo
-#   RUNS=3 scripts/run_open_evals.sh
+#   scripts/run_open_evals.sh                     # a new batch: 5 runs of each combo in COMBOS below
+#   scripts/run_open_evals.sh pi-deepseek-1214    # a new batch of the combos you name
+#   scripts/run_open_evals.sh --resume            # finish the last unfinished batch, paying only for what is left
+#   RUNS=3 scripts/run_open_evals.sh              # runs per combo; set OUT for the report path
 #
-# Safe to run again after an interruption: unfinished runs resume and each combo is topped up to RUNS, not past it.
-# A model that fails does not stop the others. Exits non-zero if anything is incomplete.
+# Every start is a new batch, even for a combo you ran before. It shows the cost and asks first (--yes accepts it).
+# If the last batch is unfinished it stops, so you choose --resume or --new.
+# Compare batches: fg compare runs --expanded --batch A --batch B    See them: fg batch list
+#
+# A model that fails its preflight is skipped. A crash or a wrong provider stops the whole batch (exit 3).
+# Exits non-zero if anything is incomplete.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -14,9 +20,7 @@ if [ -z "${FG_AWAKE:-}" ] && command -v caffeinate >/dev/null; then
   FG_AWAKE=1 exec caffeinate -i "$0" "$@"
 fi
 
-RUNS=${RUNS:-5}
 COMBOS=(claude-deepseek-1214 claude-qwen4-35b-morph claude-mistral-5-flash)
-OUT=${OUT:-runs/open-scoring-expanded-claude-code.md}
 failed=()
 
 mkdir -p runs
@@ -24,46 +28,51 @@ exec > >(tee -a runs/run_open_evals.log) 2>&1
 
 fg() { uv run --locked python -m fg "$@"; }
 log() { echo "== $(date '+%F %T') $*"; }
+runs_left() { fg batch left "$1" --batch "$BATCH"; }
 
-done_runs() {
-  local n=0 f
-  for f in runs/"$1"/[0-9]*/state.json; do
-    [ -f "$f" ] && grep -Eq '"done": *true' "$f" && n=$((n + 1))
-  done
-  echo "$n"
-}
+plan=$(fg batch open ${RUNS:+--runs "$RUNS"} --default-combos "$(IFS=,; echo "${COMBOS[*]}")" "$@") || exit $?
+read -r BATCH RUNS combos <<< "$plan"
+read -r -a COMBOS <<< "$combos"
+OUT=${OUT:-runs/batch-$BATCH.md}
 
-log "start: $RUNS runs each of ${COMBOS[*]}, kit at $(git rev-parse --short HEAD)"
+log "batch $BATCH: $RUNS runs each of ${COMBOS[*]}, kit at $(git rev-parse --short HEAD)"
 fg images build || { log "image build failed"; exit 1; }
+log "checking the scorer against known results"
+fg calibrate || { log "the scorer gives wrong results on known projects; nothing was run"; exit 1; }
 
 for combo in "${COMBOS[@]}"; do
   log "$combo: preflight"
-  if ! fg doctor --combo "$combo" --deep; then
+  left=$(runs_left "$combo") || exit 1
+  if [ "$left" -le 0 ]; then
+    log "$combo: all $RUNS runs already done"
+    continue
+  fi
+  if ! fg doctor --combo "$combo" --deep --runs "$left"; then
     log "$combo: preflight failed, skipping"
     failed+=("$combo")
     continue
   fi
 
-  existing=0
-  for d in runs/"$combo"/[0-9]*; do
-    [ -d "$d" ] && existing=$((existing + 1))
-  done
-  new=$((RUNS > existing ? RUNS - existing : 0))
+  log "$combo: $left runs to do"
+  fg run --combo "$combo" --batch "$BATCH" --runs "$RUNS"
+  status=$?
+  if [ "$status" -eq 3 ]; then
+    log "STOPPED: a run of $combo went wrong in a way that would spoil or waste more runs. See above."
+    exit 3
+  fi
+  [ "$status" -eq 0 ] || log "$combo: fg run exited with an error"
 
-  log "$combo: $new new runs, $existing existing"
-  fg run --combo "$combo" --runs "$new" || log "$combo: fg run exited with an error"
-
-  finished=$(done_runs "$combo")
-  log "$combo: $finished of $RUNS runs done"
-  [ "$finished" -ge "$RUNS" ] || failed+=("$combo")
+  left=$(runs_left "$combo") || exit 1
+  log "$combo: $((RUNS - left)) of $RUNS runs done"
+  [ "$left" -le 0 ] || failed+=("$combo")
 done
 
 log "scoring"
 fg evidence runs --acceptance || failed+=(evidence)
-fg compare runs --expanded --out "$OUT" || failed+=(compare)
+fg compare runs --expanded --batch "$BATCH" --out "$OUT" || failed+=(compare)
 
 if [ "${#failed[@]}" -gt 0 ]; then
-  log "finished with problems: ${failed[*]}"
+  log "batch $BATCH has problems: ${failed[*]}. Finish it with --resume"
   exit 1
 fi
-log "all done: $OUT"
+log "batch $BATCH done: $OUT"

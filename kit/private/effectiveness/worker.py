@@ -9,13 +9,20 @@ from pathlib import Path
 
 from probes import FAULTS
 
+STORAGE = ("lost_rooms", "lost_bookings")
+SNAPSHOT, PROBE = "/snapshot", "/probe"  # where the scorer mounts the project and this folder
 
-def run(py, fault):
+
+def run(py, fault, db_fault=""):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        shutil.copytree("/snapshot", root / "app")
+        shutil.copytree(SNAPSHOT, root / "app")
+        if (root / "app/run.sh").is_file():
+            (root / "app/run.sh").chmod(0o755)  # runs saved by an older kit lost this bit, and tests start the server
         audit = root / "audit.json"
-        env = dict(os.environ, FG_AUDIT=str(audit), FG_FAULT=fault, PYTHONPATH="/probe",
+        db_audit = root / "db-audit"
+        env = dict(os.environ, FG_AUDIT=str(audit), FG_FAULT=fault, PYTHONPATH=PROBE,
+                   FG_DB_AUDIT=str(db_audit), FG_DB_FAULT=db_fault, FG_APP_ROOT=str((root / "app").resolve()),
                    HOME=tmp, PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
                    PATH=f"{py.parent}:{os.environ['PATH']}")
         proc = subprocess.run([py, "-m", "pytest", "-q", "-p", "probes", "-p", "no:cacheprovider"],
@@ -27,13 +34,30 @@ def run(py, fault):
         result = json.loads(audit.read_text())
         if proc.returncode and not (result["errors"] or result["caught"]):
             raise RuntimeError("unexpected pytest failure")
+        result["db"] = sorted(set(db_audit.read_text().split())) if db_audit.exists() else []
         return result
+
+
+def storage_outcome(py, fault, clean):
+    """The same data loss injected at the database, for tests that restart without the FastAPI app."""
+    db = set(clean["db"])
+    if fault not in db:
+        # Every database opening was seen and none after a restart found this data: no test checks that it survives.
+        # Otherwise (another kind of storage, tables or openings we cannot read) nothing was measured.
+        return "unexercised" if "used" in db and not db & {"opaque", "unknown"} else "unmeasured"
+    trial = run(py, "control", fault)
+    if not trial or fault not in trial["db"]:
+        raise RuntimeError(f"inconsistent execution: {fault} (database)")
+    failed = set(trial["errors"]) - set(clean["errors"])
+    if len(failed) > clean["calls"] / 2:
+        return "unmeasured"  # the app reopens its database all the time, so the fault broke far more than restarts
+    return "caught" if failed else "survived"
 
 
 def main(stage):
     py = Path("/tmp/venv/bin/python")
     subprocess.run(["uv", "venv", "-q", py.parents[1]], check=True)
-    subprocess.run(["uv", "pip", "install", "-q", "--python", py, "-r", "/snapshot/requirements.txt",
+    subprocess.run(["uv", "pip", "install", "-q", "--python", py, "-r", f"{SNAPSHOT}/requirements.txt",
                     "pytest", "httpx"], check=True)
     faults = list(FAULTS[stage])
     if stage == "CR5":
@@ -44,7 +68,8 @@ def main(stage):
         if not clean or not clean["calls"] or len(clean["errors"]) >= clean["calls"]:
             result[fault] = "baseline_failed"
         elif fault not in clean["seen"]:
-            result[fault] = "unexercised"
+            # The probe only sees HTTP responses, so a rule tested directly in Python was not measured here.
+            result[fault] = storage_outcome(py, fault, clean) if fault in STORAGE else "unmeasured"
         else:
             trial = run(py, fault)
             if not trial or fault not in trial["seen"] or trial["calls"] != clean["calls"]:
@@ -54,6 +79,8 @@ def main(stage):
                 raise RuntimeError(f"unrelated failure: {fault}")
             detected = set(trial["caught"]) - control_failures
             result[fault] = "caught" if detected else "survived"
+            if fault in STORAGE and not detected and storage_outcome(py, fault, clean) == "caught":
+                result[fault] = "caught"
     return {"outcomes": result, "calls": clean["calls"] if clean else 0, "features": FAULTS[stage],
             "errors": len(clean["errors"]) if clean else 0}
 

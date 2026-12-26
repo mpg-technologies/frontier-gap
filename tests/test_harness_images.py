@@ -85,7 +85,18 @@ def test_keyproxy_forwards_only_the_harness_endpoints():
 def test_evidence_image_builds_on_the_scorer_image():
     argv = images.build_argv("evidence", "box")
     assert argv[:3] == ["podman", "--connection", "box"] and "build" in argv
-    assert f"SCORER={scorer.scorer_image()}" in argv and evidence.IMAGE in argv
+    assert f"SCORER={scorer.scorer_image()}" in argv and images.image_tag("evidence") in argv
+
+
+def test_evidence_tag_follows_its_files_and_the_scorer(tmp_path, monkeypatch):
+    before = images.image_tag("evidence")
+    monkeypatch.setattr(scorer, "scorer_image", lambda: "localhost/fg-scorer:other")
+    other_scorer = images.image_tag("evidence")
+    shutil.copytree(images.EVIDENCE_DIR, tmp_path / "evidence")
+    with open(tmp_path / "evidence/Containerfile", "a") as f:
+        f.write("RUN true\n")
+    monkeypatch.setattr(images, "EVIDENCE_DIR", tmp_path / "evidence")
+    assert len({before, other_scorer, images.image_tag("evidence")}) == 3
 
 
 def test_keyproxy_pin_route_forwards_only_model_calls():
@@ -100,3 +111,10 @@ def test_keyproxy_pin_route_forwards_only_model_calls():
                  '/pin/a"b/api/v1/messages', "/pin/deepinfra/fp8/api/v1/messages/x",
                  "/pin/openai/api/v1/responses/x"):
         assert not re.search(pin, path)
+
+
+def test_scorer_and_agent_images_share_a_base():
+    """A submission is scored on the system it was written on: another Debian release lacked time zones it used."""
+    froms = [[ln.split()[1] for ln in path.read_text().splitlines() if ln.startswith("FROM ")][-1]
+             for path in (images.IMAGES["agent"] / "Containerfile", scorer.CONTAINERFILE)]
+    assert froms[0] == froms[1] and "@sha256:" in froms[0]

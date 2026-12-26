@@ -123,6 +123,11 @@ def pytest_configure(config):
             for msg in messages:
                 await send(msg)
             raise
+        if len(messages) > 2 and [m["type"] for m in messages] == [
+                "http.response.start", *["http.response.body"] * (len(messages) - 1)]:
+            # HTTP middleware re-streams a response as several body messages: join them into one.
+            messages = [messages[0], {"type": "http.response.body",
+                                      "body": b"".join(m.get("body", b"") for m in messages[1:])}]
         if len(messages) == 2 and messages[0]["type"] == "http.response.start":
             head, body = messages
             try:

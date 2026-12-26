@@ -1,10 +1,15 @@
 """Current run artifact names and read compatibility for existing runs."""
 from pathlib import Path
 
+import yaml
+
 SCORECARD = "scorecard.json"
 TEST_EVIDENCE = "test-evidence.json"
 STAGE_EVIDENCE = "stage-evidence"
 ACCEPTANCE_REPLAY = "acceptance-replay"
+PACKAGES = "packages.txt"  # the pinned versions this run was built with; runs from task version 1 have none
+TASK_VERSION = 2  # raise it when what the model is asked or given changes: versions are never compared
+REVIEW = "review.yaml"  # a person's decisions about one run; see docs/scoring.md
 
 _LEGACY_NAMES = {
     SCORECARD: "card-v2.json",
@@ -19,3 +24,16 @@ def saved_artifact(root: Path, name: str, *parts: str) -> Path:
     if name in _LEGACY_NAMES and not path.is_file():
         return root.joinpath(_LEGACY_NAMES[name], *parts)
     return path
+
+
+def task_version(run_dir: Path) -> int:
+    """Which version of the task a run was given (runs saved before versions were recorded: 1)."""
+    path = Path(run_dir) / "meta.yaml"
+    meta = (yaml.safe_load(path.read_text()) if path.is_file() else None) or {}
+    return meta.get("task_version", 1)
+
+
+def package_pins(run_dir: Path) -> Path | None:
+    """The run's pinned versions, or None for a run whose model chose its own."""
+    path = Path(run_dir) / PACKAGES
+    return path if path.is_file() else None

@@ -27,7 +27,7 @@ def _containers(cfg, combo):
 
 
 # Commands that need the private kit (hidden tests, answers, change requests, reference).
-PRIVATE_CMDS = frozenset({"evidence", "test", "footprint", "validate", "run", "run-step"})
+PRIVATE_CMDS = frozenset({"calibrate", "evidence", "test", "footprint", "validate", "run", "run-step"})
 
 
 def _err(msg: str) -> int:
@@ -46,6 +46,9 @@ def _done_from(state: dict | None, step: str) -> list[str]:
     from fg.eval.pipeline import STEPS
     steps = (state or {}).get("steps") or {}
     return [s for s in STEPS[STEPS.index(step):] if (steps.get(s) or {}).get("status") == "done"]
+
+
+STOP_BATCH = 3  # exit code: something that would spoil or waste further paid runs
 
 
 def _refusal(run_dir: Path, state: dict | None, step: str) -> str | None:
@@ -138,17 +141,50 @@ def _cmd_doctor(a) -> int:
     if a.combo and a.combo not in cfg.combos:
         return _err(f"unknown combo {a.combo!r}; expected one of {', '.join(cfg.combos)}")
     checks = dr.doctor(cfg, lambda: _containers(cfg, a.combo), deep=a.deep, cleanup=a.cleanup,
-                       env_file=_env_file(), runner=subprocess.run, runs_dir=pipeline.RUNS, combo=a.combo)
+                       env_file=_env_file(), runner=subprocess.run, runs_dir=pipeline.RUNS, combo=a.combo,
+                       runs=a.runs)
     print(dr.format_checks(checks))
     return 0 if all(c.ok for c in checks) else 1
 
 
-def _cmd_run(a) -> int:
+def _cmd_batch(a) -> int:
+    from datetime import datetime
+    from fg import batches
     from fg.eval import pipeline
     from fg.eval.config import ConfigError, load_config
-    from fg.eval.doctor import harness_available, harness_fix
+    if a.action == "list":
+        for b in batches.load(pipeline.RUNS):
+            left = batches.missing(pipeline.RUNS, b)
+            print(f"{b['name']}  {'finished' if not any(left.values()) else 'unfinished'}  " + ", ".join(
+                f"{c} {b['runs'] - n}/{b['runs']}" for c, n in left.items()))
+        return 0
+    if a.action == "left":  # for the batch script: how many runs a combination still needs
+        batch = next((b for b in batches.load(pipeline.RUNS) if b["name"] == a.batch), None)
+        if batch is None or len(a.combos) != 1 or a.combos[0] not in batch["combos"]:
+            return _err("name one combination and its batch")
+        print(batches.missing(pipeline.RUNS, batch)[a.combos[0]])
+        return 0
+    try:
+        known = set(load_config().combos)
+        combos = a.combos or (a.default_combos.split(",") if a.default_combos and a.resume is None else [])
+        batch = batches.open_batch(pipeline.RUNS, known, combos, a.runs, a.resume, a.new, a.yes, datetime.now())
+    except (ConfigError, batches.BatchError) as e:
+        return _err(str(e))
+    if batch is None:
+        print("nothing was run", file=sys.stderr)
+        return 1
+    print(batch["name"], batch["runs"], *batch["combos"])  # for the batch script
+    return 0
+
+
+def _cmd_run(a) -> int:
+    from fg.batches import progress
+    from fg.eval import pipeline
+    from fg.eval.config import ConfigError, load_config, read_env
+    from fg.eval.doctor import format_checks, free_checks, harness_available, harness_fix
     from fg.eval.scorer import ScorerUnavailable
     from fg.harness.containers import PodmanUnavailable
+    from fg.validity import invalid_reason
     try:
         cfg = load_config()
     except ConfigError as e:
@@ -161,7 +197,12 @@ def _cmd_run(a) -> int:
     if a.from_step and a.from_step not in pipeline.STEPS:
         return _err(f"unknown step {a.from_step!r}; expected one of {', '.join(pipeline.STEPS)}")
     combo_dir = pipeline.RUNS / a.combo
-    resume = pipeline.unfinished_runs(combo_dir)
+    new = a.runs
+    if a.batch:
+        done, resume = progress(pipeline.RUNS, a.batch, a.combo)
+        new = max(0, a.runs - done - len(resume))
+    else:
+        resume = pipeline.unfinished_runs(combo_dir)
     if a.from_step and not a.force:
         for d in resume:
             msg = _refusal(d, pipeline.load_state(d), a.from_step)
@@ -170,19 +211,30 @@ def _cmd_run(a) -> int:
     problem = _preflight()  # before any run starts or resumes: a paid build must not die on a missing image
     if problem:
         return _err(problem)
+    numbers = [int(d.name) for d in resume] + pipeline.next_run_numbers(combo_dir, new)
+    failed = [c for c in free_checks(cfg, a.combo, read_env(_env_file()), len(numbers)) if not c.ok]
+    if failed:
+        return _err(f"nothing was run:\n{format_checks(failed)}")
     if a.from_step == "design" and resume:
         print(_DESIGN_WARNING, file=sys.stderr)
     containers = _containers(cfg, a.combo)
-    numbers = [int(d.name) for d in resume] + pipeline.next_run_numbers(combo_dir, a.runs)
     score_fn, evidence_fn = _score_fn(), _evidence_fn()
     try:
         for n in numbers:
             ctx = pipeline.RunContext(combo_dir / str(n), a.combo, n, cfg, containers, score_fn=score_fn,
-                                      evidence_fn=evidence_fn, progress=_print_progress)
+                                      evidence_fn=evidence_fn, progress=_print_progress, batch=a.batch)
             print(f"run {a.combo}/{n}", flush=True)
             state = pipeline.run_pipeline(ctx, from_step=a.from_step if n in {int(d.name) for d in resume} else None)
             print(f"run {a.combo}/{n}: done={state.get('done')} not_scored={state.get('not_scored')}"
                   f"{_score_summary(ctx.run_dir)}")
+            invalid = invalid_reason(ctx.run_dir)
+            if invalid:
+                print(f"STOPPED: run {a.combo}/{n} is invalid: {invalid}", file=sys.stderr)
+                return STOP_BATCH
+    except pipeline.StepCrashed as e:
+        print(f"STOPPED: {e}\nNothing more was run. Fix the cause, then run the same command again: it retries that "
+              "step from its start.", file=sys.stderr)
+        return STOP_BATCH
     except PodmanUnavailable as e:
         print(f"Podman unavailable ({e}). The run is saved and resumable: fix Podman (`fg doctor`), then re-run "
               "the same command.", file=sys.stderr)
@@ -226,6 +278,9 @@ def _cmd_run_step(a) -> int:
         ctx = pipeline.RunContext(run_dir, combo, int(run_dir.name), cfg, _containers(cfg, combo), score_fn=_score_fn(),
                                   evidence_fn=_evidence_fn(), progress=_print_progress)
         pipeline.run_step(ctx, a.step)
+    except pipeline.StepCrashed as e:
+        print(f"STOPPED: {e}", file=sys.stderr)
+        return STOP_BATCH
     except PodmanUnavailable as e:
         print(f"Podman unavailable ({e}). State is saved; fix Podman, then re-run the step.", file=sys.stderr)
         return 1
@@ -270,6 +325,10 @@ def main(argv: list[str] | None = None) -> int:
     profile = cmp.add_mutually_exclusive_group()
     profile.add_argument("--expanded", action="store_true", help="use replayed maintenance checks")
     profile.add_argument("--historical", action="store_true", help="estimate missing test evidence from saved measurements")
+    cmp.add_argument("--task", type=int, help="only runs of this task version (runs before pinned packages: 1)")
+    cmp.add_argument("--batch", action="append", metavar="NAME",
+                     help="only runs of this batch; give two or more to compare them (runs before batches: earlier)")
+    cmp.add_argument("--by-batch", action="store_true", help="keep every batch separate instead of combining them")
     cmp.add_argument("--json", help="write detailed comparison cards")
     cmp.add_argument("--out", help="write Markdown report")
     rp = sub.add_parser("report", help="Frontier Gap report from scorecard JSON files")
@@ -280,6 +339,7 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--out")
     dc = sub.add_parser("doctor", help="preflight: .env key, Podman, images, harnesses, providers, key proxy")
     dc.add_argument("--combo", help="check one combination and the fixed evaluation roles")
+    dc.add_argument("--runs", type=int, default=1, help="how many runs the OpenRouter balance must cover (default 1)")
     dc.add_argument("--deep", action="store_true", help="also run one real round per combo and role (costs cents)")
     dc.add_argument("--cleanup", action="store_true",
                     help="list and, on confirmation (y), remove stale fg- containers and networks")
@@ -290,13 +350,24 @@ def main(argv: list[str] | None = None) -> int:
                     help="build just this image, even if it exists")
     rn = sub.add_parser("run", help="run a combination end to end (design, build, change requests, reviews)")
     rn.add_argument("--combo", required=True)
-    rn.add_argument("--runs", type=int, default=3)
+    rn.add_argument("--runs", type=int, default=3, help="new runs to add (default 3); with --batch, the batch's total")
+    rn.add_argument("--batch", help="bring this batch of the combination up to --runs valid runs")
     rn.add_argument("--from-step")
     rn.add_argument("--force", action="store_true", help="allow --from-step over steps that are already done")
+    bt = sub.add_parser("batch", help="choose the batch scripts/run_open_evals.sh runs, or list batches")
+    bt.add_argument("action", choices=["open", "list", "left"])
+    bt.add_argument("combos", nargs="*")
+    bt.add_argument("--default-combos", help="comma-separated, when none are named")
+    bt.add_argument("--runs", type=int, help="runs per combination (default 5)")
+    bt.add_argument("--resume", nargs="?", const="", metavar="NAME", help="finish an unfinished batch (default: the latest)")
+    bt.add_argument("--new", action="store_true", help="start a new batch although the last one is unfinished")
+    bt.add_argument("--batch", help="for left: the batch")
+    bt.add_argument("--yes", action="store_true", help="accept the shown cost without being asked")
     rs = sub.add_parser("run-step", help="re-run one step of a run directory")
     rs.add_argument("run_dir")
     rs.add_argument("step")
     rs.add_argument("--force", action="store_true", help="allow re-running a step that is already done")
+    sub.add_parser("calibrate", help="check the scorer against saved projects with known results (no model calls)")
     ev = sub.add_parser("evidence", help="measure test effectiveness in offline Podman containers")
     ev.add_argument("root", type=Path, help="one tagged run or the runs directory")
     ev.add_argument("--acceptance", action="store_true", help="replay current hidden tests on CR tags")
@@ -306,6 +377,9 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd in PRIVATE_CMDS and not (a.cmd == "test" and a.tests) and not fg.has_private():
         return _err(fg.PRIVATE_MISSING)
 
+    if a.cmd == "calibrate":
+        from fg.calibrate import calibrate
+        return calibrate(_podman_connection())
     if a.cmd == "evidence":
         from fg.evidence import batch
         return batch(a.root.resolve(), a.jobs, a.acceptance, _podman_connection())
@@ -328,15 +402,34 @@ def main(argv: list[str] | None = None) -> int:
         _write(footprint(Path(a.repo), a.rev_from, a.rev_to, [c for c in a.crs.split(",") if c]), a.out)
         return 0
     if a.cmd == "compare":
+        from fg.batches import batch_of
         from fg.compare import comparison
+        from fg.run_artifacts import task_version
         from fg.scoring import score
         if any(p and Path(p).resolve().name == "card.json" for p in (a.out, a.json)):
             return _err("choose a separate output path to preserve card.json")
         cards = []
-        for path in sorted(a.root.glob("*/*/card.json")):
+        paths = sorted(a.root.glob("*/*/card.json"))
+        batch = {p: batch_of(p.parent) for p in paths}
+        absent = sorted(set(a.batch or []) - set(batch.values()))
+        if absent:
+            return _err(f"no scored runs in batch {', '.join(absent)}")
+        if a.batch:
+            paths = [p for p in paths if batch[p] in a.batch]
+        separate = a.by_batch or len(set(a.batch or [])) > 1
+        versions = {p: task_version(p.parent) for p in paths}
+        if a.task is None and len(set(versions.values())) > 1:
+            return _err(f"{a.root} has runs of task versions {', '.join(map(str, sorted(set(versions.values()))))}, "
+                        "which cannot be compared; choose one with --task")
+        for path in paths:
+            if a.task is not None and versions[path] != a.task:
+                continue
             card = score(path.parent, historical=a.historical, replay=a.expanded)
             if json.loads(path.read_text())["total"] != card["v1"]:
                 return _err(f"{path}: original total differs from current measurements")
+            card["batch"] = batch[path]
+            if separate:
+                card["combo"] = f"{card['combo']} [{batch[path]}]"
             cards.append(card)
         if not cards:
             return _err("no saved v1 cards found")
@@ -376,6 +469,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_doctor(a)
     if a.cmd == "images":
         return _cmd_images_build(a)
+    if a.cmd == "batch":
+        return _cmd_batch(a)
     if a.cmd == "run":
         return _cmd_run(a)
     if a.cmd == "run-step":

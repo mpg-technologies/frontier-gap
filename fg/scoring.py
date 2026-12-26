@@ -7,9 +7,12 @@ import yaml
 
 from fg.run_artifacts import ACCEPTANCE_REPLAY, TEST_EVIDENCE, saved_artifact
 from fg.score import CRS, WEIGHTS, points, score as score_v1
+from fg.run_artifacts import task_version
+from fg.validity import invalid_reason, read_review
 
 CONFIG = WEIGHTS.with_name("points.yaml")
 QUALITY = ("static_quality", "design_rubric", "code_rubric")
+MAX_UNMEASURED = 2  # of the 16 injected faults; past this the test scores rest on too little
 
 
 def weighted(values, weights):
@@ -43,6 +46,11 @@ def _percent(value):
     if type(value) not in (int, float) or not 0 <= value <= 100:
         raise ValueError("expected a percentage in [0,100]")
     return value
+
+
+def _measured(value):
+    """A percentage, or None when the probe could measure none of the stage's faults."""
+    return None if value is None else _percent(value)
 
 
 def _test_change(paths):
@@ -83,7 +91,7 @@ def _stages(root, initial, cfg, expected, anchors, evidence):
         size = mean(points(f[k], **anchors[k][cr]) for k in ("src_files", "src_lines"))
         passed = h["by_tag"][tag]["passed"]
         tests = (_test_change(f["changed"]) if evidence is None else
-                 _percent(evidence["maintenance_tests"][cr]))
+                 _measured(evidence["maintenance_tests"][cr]))
         stages[cr] = {
             "passed": passed, "total": expected[tag],
             "change_correctness": 100 * passed / expected[tag],
@@ -99,12 +107,16 @@ def _measure(root, v1, cfg, expected, initial, historical, card):
     anchors = yaml.safe_load(WEIGHTS.read_text())["maintainer"]
     evidence = None if historical else _read(root, TEST_EVIDENCE)
     if evidence and "stages" in evidence:
-        from fg.evidence import check_tags, summarize
+        from fg.evidence import check_tags, summarize, unmeasured
         check_tags(root, evidence["stages"])
         computed = summarize(evidence["stages"])
         if any(computed[k] != evidence[k] for k in ("common_faults", "maintenance_tests", "regression_tests")):
             raise ValueError("test evidence does not match fault outcomes")
         card["probe"] = evidence["stages"]["agent-build"]["identity"]["probe"]
+        card["unmeasured"] = unmeasured(evidence["stages"])
+        if len(card["unmeasured"]) > MAX_UNMEASURED:
+            raise ValueError(f"the probe could not measure {len(card['unmeasured'])} test checks "
+                             f"({', '.join(card['unmeasured'])}); this is a gap in the scorer, not a low score")
     stages, final = _stages(root, initial, cfg, expected, anchors, evidence)
     card["stages"] = stages
     if cfg["replay"]:
@@ -115,7 +127,7 @@ def _measure(root, v1, cfg, expected, initial, historical, card):
     if not all(section[k]["complete"] for section in (before, after) for k in QUALITY):
         raise ValueError("incomplete quality or review measurements")
     areas = {k: mean([before[k]["score"], after[k]["score"]]) for k in QUALITY}
-    maintenance = {k: mean(s[k] for s in stages.values()) for k in
+    maintenance = {k: mean(s[k] for s in stages.values() if s[k] is not None) for k in
                    ("change_correctness", "regression_avoidance", "maintenance_tests", "footprint")}
     maintenance["quality_preservation"] = 100 - mean(
         max(0, before[k]["score"] - after[k]["score"]) for k in QUALITY)
@@ -133,6 +145,11 @@ def _measure(root, v1, cfg, expected, initial, historical, card):
     m = _read(root, "mutation.json")
     if m["score"] is None and not before["test_strength"]["complete"]:
         raise ValueError("mutation measurement unavailable")
+    if (m["score"] is None and "fail before mutation" in (m.get("reason") or "") and not historical
+            and "own_tests_fail" not in read_review(root)):
+        raise ValueError("the project's own tests fail in the scorer, so mutation was not measured: "
+                         f"{'; '.join(m.get('failed_tests') or ['rerun fg mutation for names'])}. If the tests are "
+                         "really broken, say so under own_tests_fail in review.yaml")
     mutation = _percent(m["score"] if m["score"] is not None else 0)
     if historical:
         areas["test_strength"] = mutation
@@ -162,8 +179,16 @@ def score(root, *, historical=False, replay=False):
     v1 = score_v1(root)
     meta = v1["recorded"]
     profile = "historical" if historical else "expanded" if replay else "measured"
-    card = {"profile": profile, "combo": meta["combo"],
+    card = {"profile": profile, "task": task_version(root), "combo": meta["combo"],
             "run": meta["run"], "v1": v1["total"], "total": None, "status": "incomplete"}
+    try:
+        invalid = invalid_reason(root)
+    except ValueError as exc:
+        card["reason"] = str(exc)
+        return card
+    if invalid:
+        card.update(status="invalid", reason=invalid)
+        return card
     expected = {"base": cfg["base"], **{f"ambiguity:{k}": n for k, n in cfg["topics"].items()}}
     try:
         initial = _read(root, "tests.json")

@@ -1,6 +1,8 @@
 # Scorer image: runs `python -m fg ...` against agent code. Build context is the repo root.
 # The kit itself is mounted at /kit (read-only) at run time, not copied in.
-FROM python:3.12-slim
+# The same base as the agent image: a submission must meet the system it was written and tested on. (Debian 13
+# dropped old time zone names such as US/Eastern, which failed tests that had passed for the agent.)
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
 
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*

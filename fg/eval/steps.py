@@ -25,6 +25,7 @@ from fg.eval.workspace import REVIEW_EXCLUDE, copy_tree, seed
 from fg.harness.adapters import ADAPTERS
 from fg.harness.containers import score_network
 from fg.harness.types import RoundBudget, Session
+from fg.run_artifacts import PACKAGES, TASK_VERSION
 from fg.score import score as score_run
 from fg.scoring import score as score_measurements
 
@@ -320,6 +321,8 @@ def design(ctx: RunContext) -> None:
     work = ctx.run_dir / "work" / MAIN
 
     def first() -> str:
+        shutil.copy(TASK / PACKAGES, ctx.run_dir / PACKAGES)  # the run keeps these pins if the kit's change later
+        ctx.update_meta(task_version=TASK_VERSION)
         seed(work, {name: (TASK / name).read_text() for name in ("brief.md", "contract.md")})
         return (TASK / "design-prompt.md").read_text()
     st = _session_step(ctx, entry, "design", ctx.designer, work, DesignPolicy(), first)

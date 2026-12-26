@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import os
 import math
 import shutil
 import subprocess
@@ -88,7 +89,8 @@ def _p90(values: list[int]) -> int | None:
 def _run(uvx: str | None, tool: list[str], cwd: Path, ok_codes=(0,)) -> str:
     if uvx is None:
         raise RuntimeError("uvx is not available")
-    proc = subprocess.run([uvx, "--quiet", *tool], cwd=cwd, capture_output=True, text=True, timeout=600)
+    env = {k: v for k, v in os.environ.items() if k != "UV_OVERRIDE"}  # the project's pins are not the analysers'
+    proc = subprocess.run([uvx, "--quiet", *tool], cwd=cwd, capture_output=True, text=True, timeout=600, env=env)
     if proc.returncode not in ok_codes:
         raise RuntimeError(f"{tool[0]} exited {proc.returncode}: {(proc.stderr or proc.stdout)[-500:]}")
     return proc.stdout

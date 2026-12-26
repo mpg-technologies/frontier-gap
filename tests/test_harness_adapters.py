@@ -1,6 +1,7 @@
 """Adapters: command lines, configs, and parsing of the recorded JSON lines (tests/fixtures/harness)."""
 import json
 import tomllib
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -273,6 +274,19 @@ def test_codex_config_sets_effort_and_no_web(tmp_path):
     assert prov["base_url"] == "http://keyproxy/pin/openai/api/v1" and prov["wire_api"] == "responses"
     assert prov["env_key"] == "OPENROUTER_API_KEY"
     assert ADAPTERS["codex"].env(ROLES["codex"]) == {"OPENROUTER_API_KEY": "dummy"}
+
+
+def test_reasoning_effort_reaches_every_round(tmp_path):
+    for harness, flag in (("claude-code", "--effort"), ("pi", "--thinking")):
+        for sid in (None, "sid-1"):
+            s = session(tmp_path, harness, sid)
+            assert flag not in ADAPTERS[harness].argv(s, "hi")
+            s = replace(s, role=replace(s.role, reasoning_effort="high"))
+            argv = ADAPTERS[harness].argv(s, "hi")
+            assert argv[argv.index(flag) + 1] == "high"
+    s = session(tmp_path, "pi")
+    argv = ADAPTERS["pi"].argv(replace(s, role=replace(s.role, reasoning_effort="none")), "hi")
+    assert argv[argv.index("--thinking") + 1] == "off"
 
 
 def test_claude_open_model_is_pinned_and_keeps_background_calls_on_it():

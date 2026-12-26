@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import shutil
 import subprocess
 import sys
@@ -15,6 +16,9 @@ from fg.run_artifacts import package_pins
 
 CONTAINERFILE = fg.KIT / "containers" / "scorer" / "Containerfile"
 LOCKFILE = ROOT / "uv.lock"
+# Part of every image name. Not the kit version: a release must not force rebuilding images, because a rebuilt evidence
+# image means remeasuring every saved run. The hash in the name already follows what an image is built from.
+IMAGE_SERIES = "0.2.0"
 PODMAN_ERRORS = {125: "podman could not run the container", 126: "the container command could not be invoked",
                  127: "the container command was not found"}
 
@@ -29,12 +33,17 @@ def _analyser_pins(tools: dict | None = None) -> str:
     return " ".join(tools[k] for k in sorted(tools))
 
 
+def _dependencies(lockfile: Path) -> bytes:
+    """The lockfile without this kit's own version, which no image contains."""
+    return re.sub(rb'(name = "frontier-gap"\nversion = )"[^"]*"', rb'\1"0.1.0"', Path(lockfile).read_bytes())
+
+
 def scorer_image(containerfile: Path = CONTAINERFILE, lockfile: Path = LOCKFILE, tools: dict | None = None) -> str:
-    """Tag = version + hash of everything the image is built from, so a stale image never matches."""
+    """Tag = series + hash of everything the image is built from, so a stale image never matches."""
     h = hashlib.sha256()
-    for part in (Path(containerfile).read_bytes(), Path(lockfile).read_bytes(), _analyser_pins(tools).encode()):
+    for part in (Path(containerfile).read_bytes(), _dependencies(lockfile), _analyser_pins(tools).encode()):
         h.update(hashlib.sha256(part).digest())
-    return f"localhost/fg-scorer:{fg.__version__}-{h.hexdigest()[:12]}"
+    return f"localhost/fg-scorer:{IMAGE_SERIES}-{h.hexdigest()[:12]}"
 
 
 def _podman(connection: str | None) -> list[str]:

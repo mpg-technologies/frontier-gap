@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Callable
 
 import yaml
 
-from fg import KIT, PRIVATE, ROOT
+from fg import KIT, PRIVATE, ROOT, __version__
 from fg.eval import served
 from fg.eval.config import Budget, Role, config_hash, read_env
 from fg.eval.redact import REDACTED, scrub, scrub_obj, scrub_tree
@@ -326,7 +326,7 @@ def design(ctx: RunContext) -> None:
 
     def first() -> str:
         shutil.copy(TASK / PACKAGES, ctx.run_dir / PACKAGES)  # the run keeps these pins if the kit's change later
-        ctx.update_meta(task_version=TASK_VERSION)
+        ctx.update_meta(task_version=TASK_VERSION, kit_version=__version__)
         seed(work, {name: (TASK / name).read_text() for name in ("brief.md", "contract.md")})
         return (TASK / "design-prompt.md").read_text()
     st = _session_step(ctx, entry, "design", ctx.designer, work, DesignPolicy(), first)

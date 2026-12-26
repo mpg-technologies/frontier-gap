@@ -16,7 +16,7 @@ EVIDENCE_DIR = fg.KIT / "containers" / "evidence"
 
 
 def image_tag(name: str) -> str:
-    """Tag = version + hash of every file in the image dir (relative path and bytes), so a stale image never matches.
+    """Tag = series + hash of every file in the image dir (relative path and bytes), so a stale image never matches.
     The evidence image also counts the scorer image it is built on."""
     root = EVIDENCE_DIR if name == "evidence" else IMAGES[name]
     h = hashlib.sha256()
@@ -25,7 +25,7 @@ def image_tag(name: str) -> str:
     for path in sorted(p for p in root.rglob("*") if p.is_file()):
         h.update(hashlib.sha256(path.relative_to(root).as_posix().encode()).digest())
         h.update(hashlib.sha256(path.read_bytes()).digest())
-    return f"localhost/fg-{name}:{fg.__version__}-{h.hexdigest()[:12]}"
+    return f"localhost/fg-{name}:{scorer.IMAGE_SERIES}-{h.hexdigest()[:12]}"
 
 
 def build_argv(name: str, connection: str | None) -> list[str]:

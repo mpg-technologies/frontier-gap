@@ -293,6 +293,7 @@ def test_every_builder_session_gets_the_pinned_packages(tmp_path):
     run_pipeline(w.ctx())
     pins = w.run_dir / "packages.txt"
     assert pins.read_text() == (pipeline.steps.TASK / "packages.txt").read_text() and meta(w.run_dir)["task_version"] == 2
+    assert meta(w.run_dir)["kit_version"] == pipeline.steps.__version__
     pinned = {sp.name.removeprefix(f"fg-{RUN}-") for sp in w.fake.started if pins in sp.mounts}
     assert pinned == {"design", "build", *pipeline.CRS}
 

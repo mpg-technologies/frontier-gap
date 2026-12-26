@@ -10,7 +10,7 @@ from fg.harness import images
 
 def test_tag_is_stable():
     assert images.image_tag("keyproxy") == images.image_tag("keyproxy")
-    assert re.fullmatch(rf"localhost/fg-keyproxy:{re.escape(fg.__version__)}-[0-9a-f]{{12}}",
+    assert re.fullmatch(rf"localhost/fg-keyproxy:{re.escape(scorer.IMAGE_SERIES)}-[0-9a-f]{{12}}",
                         images.image_tag("keyproxy"))
 
 

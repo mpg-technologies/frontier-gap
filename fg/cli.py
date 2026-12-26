@@ -298,6 +298,7 @@ def _cmd_run_step(a) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="fg")
+    p.add_argument("--version", action="version", version=f"fg {fg.__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
     t = sub.add_parser("test", help="run the hidden tests against an app directory")
     t.add_argument("app_dir")

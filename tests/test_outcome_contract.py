@@ -1,5 +1,6 @@
-"""The outcome rules (R1 to R8) of docs/superpowers/specs/2026-12-26-trustworthy-scoring-design.md as tests. Each case
-breaks a good run in one way. A rule the kit does not keep yet is marked with its finding; the fix deletes the mark."""
+"""What docs/superpowers/specs/2026-12-26-trustworthy-scoring-design.md says about a run's outcome and about comparing
+runs, as tests. Each outcome case breaks a good run in one way. The spec's other findings are tested beside their code.
+A rule the kit does not keep yet is marked with its finding; the fix deletes the mark."""
 import json
 import os
 import subprocess
@@ -58,15 +59,23 @@ def _write_quality(run, monkeypatch, files, failing=None):
     (run / "quality-final.json").write_text(json.dumps(quality.quality(app)))
 
 
-def _own_tests_do_not_load(run):
+def _own_tests_do_not_load(run, why="ImportError: no module x"):
     data = stages()
-    data["CR3"].update(broken="ImportError: no module x",
+    data["CR3"].update(broken=why,
                        outcomes=dict.fromkeys(data["CR3"]["features"], "baseline_failed"))
     (run / "test-evidence.json").write_text(json.dumps(summarize(data)))
 
 
 def build_dead(run, monkeypatch):
     (run / "tests.json").write_text(json.dumps(DEAD))
+
+
+def build_scorer_failed(run, monkeypatch):
+    (run / "tests.json").write_text(json.dumps({**DEAD, "app_fault": False, "infrastructure": True}))
+
+
+def build_cause_unclear(run, monkeypatch):
+    (run / "tests.json").write_text(json.dumps({**DEAD, "app_fault": False}))
 
 
 def build_hangs(run, monkeypatch):
@@ -90,7 +99,7 @@ def change_hangs_app(run, monkeypatch):
     outcomes = {f"{tag}-{i}": {"outcome": "passed" if tag == "base" and i < 10 else "collected", "tags": [tag]}
                 for tag, row in tags.items() for i in range(row["total"])}
     _break(run, "CR3", hidden=_counted(outcomes))
-    _own_tests_do_not_load(run)
+    _own_tests_do_not_load(run, "the tests did not finish in 120 seconds")
 
 
 def final_code(files):
@@ -134,15 +143,16 @@ ZERO_QUALITY = {"status": "scored", "final_quality": 0}
 
 @pytest.mark.parametrize("case,expected", [
     pytest.param(build_dead, {"status": "below gate"}, id="build_dead"),
+    pytest.param(build_scorer_failed, {"status": "incomplete"}, id="build_scorer_failed"),
+    pytest.param(build_cause_unclear, {"status": "incomplete"}, id="build_cause_unclear"),
     pytest.param(build_hangs, {"status": "below gate", "build_tests": 82}, id="build_hangs", marks=broken_today("F5")),
     *[pytest.param(change_kills_app(cr), {"status": "scored", "loses_points": True}, id=f"change_kills_app-{cr}")
       for cr in CRS],
     pytest.param(change_hangs_app, {"status": "scored", "cr3_correctness": 0}, id="change_hangs_app",
                  marks=broken_today("F11")),
-    pytest.param(final_code({"app.py": UNPARSABLE}), ZERO_QUALITY, id="only_file_unparsable", marks=broken_today("F2")),
-    pytest.param(final_code({"app.py": UNPARSABLE, "prices.py": VALID}), ZERO_QUALITY, id="one_file_unparsable",
-                 marks=broken_today("F10")),
-    pytest.param(final_code({"README.md": "# App\n"}), ZERO_QUALITY, id="no_source_left", marks=broken_today("F2")),
+    pytest.param(final_code({"app.py": UNPARSABLE}), ZERO_QUALITY, id="only_file_unparsable"),
+    pytest.param(final_code({"app.py": UNPARSABLE, "prices.py": VALID}), ZERO_QUALITY, id="one_file_unparsable"),
+    pytest.param(final_code({"README.md": "# App\n"}), ZERO_QUALITY, id="no_source_left"),
     pytest.param(scorer_failed, {"status": "incomplete"}, id="scorer_failed"),
     pytest.param(cause_unclear, {"status": "incomplete"}, id="cause_unclear"),
     pytest.param(quality_tool_failed, {"status": "incomplete"}, id="quality_tool_failed"),

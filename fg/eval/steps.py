@@ -423,6 +423,15 @@ def _check_hidden(hidden: dict | None, where: str) -> None:
                                 f"{hidden['startup_error']}. Resume to try again, or reject the run under invalid in review.yaml")
 
 
+def _check_quality(q: dict | None, where: str) -> None:
+    """Stop, resumable, if a quality tool failed. On code that cannot be used the tools may fail: it scores zero."""
+    if q is None:
+        raise ScorerUnavailable(f"quality gave no result for {where}")
+    if q.get("reasons") and q.get("unusable") is None:
+        failed = "; ".join(f"{metric}: {why}" for metric, why in q["reasons"].items())
+        raise ScorerUnavailable(f"quality tools failed for {where}: {failed}")
+
+
 def score_build(ctx: RunContext) -> None:
     tree = ctx.run_dir / "work" / BUILD_TREE
     shutil.rmtree(tree, ignore_errors=True)
@@ -432,9 +441,11 @@ def score_build(ctx: RunContext) -> None:
     _check_hidden(tests, "the build")
     _record_image(ctx, "score-build")
     reason = entry_reason(tests, yaml.safe_load(WEIGHTS.read_text())["entry_bar"])
-    for cmd in ("quality", "mutation"):
-        if _measure(ctx, [cmd, source], f"{cmd}.json") is None and reason is None:
-            raise ScorerUnavailable(f"{cmd} gave no result for the build")
+    quality = _measure(ctx, ["quality", source], "quality.json")
+    if reason is None:
+        _check_quality(quality, "the build")
+    if _measure(ctx, ["mutation", source], "mutation.json") is None and reason is None:
+        raise ScorerUnavailable("mutation gave no result for the build")
     ctx.state["not_scored"] = reason is not None
     ctx.update_meta(not_scored=reason is not None, **({"not_scored_reason": reason} if reason else {}))
 
@@ -599,8 +610,7 @@ def review_final(ctx: RunContext) -> None:
     tree = ctx.run_dir / "work" / FINAL_TREE
     shutil.rmtree(tree, ignore_errors=True)
     _export(ctx.run_dir / "workspace", CRS[-1], tree)
-    if _measure(ctx, ["quality", f"/run/work/{FINAL_TREE}"], "quality-final.json") is None:
-        raise ScorerUnavailable("quality gave no result for the final code")
+    _check_quality(_measure(ctx, ["quality", f"/run/work/{FINAL_TREE}"], "quality-final.json"), "the final code")
     entry, st, error = _review_session(ctx, "review-final", CRS[-1], honest=False)
     ctx.replace_meta(reviewer_final=_review_record(entry, st))
     ctx.update_meta(harness_sessions={"review-final": st.harness_session_id},

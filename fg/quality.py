@@ -8,6 +8,7 @@ import os
 import math
 import shutil
 import subprocess
+import warnings
 from pathlib import Path
 
 from fg import sandbox
@@ -41,9 +42,12 @@ def _code_lines(text: str) -> list[tuple[int, str]]:
     return [(i, s) for i, line in enumerate(text.splitlines(), 1) if (s := line.strip()) and not s.startswith("#")]
 
 
-def _parses(text: str) -> bool:
+def _parses(source: bytes) -> bool:
+    """Whether Python can load this file. Bytes, because Python accepts a byte order mark or a declared encoding, but no
+    stray bytes. Compiled, not run: a parse alone accepts a ``break`` outside a loop, which stops mypy."""
     try:
-        ast.parse(text)
+        with warnings.catch_warnings(action="ignore"):
+            compile(source, "<project>", "exec", dont_inherit=True)
     except (SyntaxError, ValueError):
         return False
     return True
@@ -58,6 +62,16 @@ def _functions(code: dict[str, str]) -> list[int]:
             continue
         lengths += [n.end_lineno - n.lineno + 1 for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
     return lengths
+
+
+def _unusable(files: dict[str, Path], functions: int) -> str | None:
+    """Why this code earns nothing for quality, or None. The analysers skip or refuse such code, so their numbers would
+    be missing or would flatter it."""
+    if not files:
+        return "no Python source files"
+    if broken := [rel for rel, p in files.items() if not _parses(p.read_bytes())]:
+        return f"does not parse: {', '.join(broken)}"
+    return None if functions else "no functions"
 
 
 def _imports(text: str) -> list[str]:
@@ -121,7 +135,7 @@ def quality(app_dir: Path, uvx: str | None = shutil.which("uvx")) -> dict:
 def _quality(app_dir: Path, uvx: str | None) -> dict:
     files = source_files(app_dir)
     rels = [p.relative_to(app_dir).as_posix() for p in files]
-    code = {rel: p.read_text(errors="replace") for rel, p in zip(rels, files)}
+    code = {rel: p.read_text(encoding="utf-8-sig", errors="replace") for rel, p in zip(rels, files)}
     loc = sum(len(_code_lines(t)) for t in code.values())
     lengths = _functions(code)
     imports = {rel: cats for rel, t in code.items() if (cats := _imports(t))}
@@ -129,7 +143,8 @@ def _quality(app_dir: Path, uvx: str | None) -> dict:
     q: dict = {"files": len(files), "loc": loc, "fn_count": len(lengths), "fn_len_p90": _p90(lengths),
                "fn_len_max": max(lengths, default=None), "dup_lines": dup, "dup_pct": round(100 * dup / loc, 2) if loc else 0.0,
                "imports": imports, "mixed_modules": sum(1 for c in imports.values() if len(c) == 2),
-               "single_use_abstractions": single_use_abstractions(code), "reasons": {}}
+               "single_use_abstractions": single_use_abstractions(code),
+               "unusable": _unusable(dict(zip(rels, files)), len(lengths)), "reasons": {}}
 
     def measure(keys: list[str], fn) -> None:
         try:
@@ -154,13 +169,8 @@ def _quality(app_dir: Path, uvx: str | None) -> dict:
     def mypy():
         venv_py = app_dir / ".fg-venv" / "bin" / "python"
         extra = ["--python-executable", str(venv_py)] if venv_py.exists() else []
-        try:
-            out = _run(uvx, [TOOLS["mypy"], "--ignore-missing-imports", "--follow-imports=silent", "--explicit-package-bases",
-                             "--no-error-summary", "--hide-error-context", "--no-color-output", *extra, *rels], app_dir, (0, 1))
-        except RuntimeError as e:
-            if "[syntax]" in str(e) and not all(map(_parses, code.values())):
-                return {"mypy_errors": loc}  # mypy gives up on a syntax error: the worst score, not a missing one
-            raise
+        out = _run(uvx, [TOOLS["mypy"], "--ignore-missing-imports", "--follow-imports=silent", "--explicit-package-bases",
+                         "--no-error-summary", "--hide-error-context", "--no-color-output", *extra, *rels], app_dir, (0, 1))
         return {"mypy_errors": sum(": error:" in line for line in out.splitlines())}
 
     def vulture():

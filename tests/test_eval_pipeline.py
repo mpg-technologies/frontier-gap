@@ -1004,3 +1004,52 @@ def test_an_unexplained_start_failure_stops_the_run_instead_of_ending_it(tmp_pat
     assert not st["not_scored"] and not st["done"] and st["steps"]["score-build"]["status"] != "done"
     w.scorer.tests = PASS
     assert run_pipeline(w.ctx())["done"]
+
+
+class QualityScorer(Scorer):
+    """Answers the quality command for one result file with ``result`` until that is None."""
+
+    def __init__(self, out, result):
+        super().__init__()
+        self.out, self.result = out, result
+
+    def __call__(self, args, run_dir, **kw):
+        rc = super().__call__(args, run_dir, **kw)
+        if f"/run/{self.out}" in args and self.result is not None:
+            (Path(run_dir) / self.out).write_text(json.dumps(self.result))
+        return rc
+
+
+TOOL_FAILED = {"loc": 500, "ruff_issues": None, "unusable": None, "reasons": {"ruff_issues": "no uvx"}}
+
+
+@pytest.mark.parametrize("out,step,unpaid", [("quality.json", "score-build", "CR1"),
+                                             ("quality-final.json", "review-final", "review-final")])
+def test_a_failed_quality_tool_stops_before_anything_else_is_paid_for(tmp_path, out, step, unpaid):
+    w = World(tmp_path)
+    w.scorer = QualityScorer(out, TOOL_FAILED)
+    with pytest.raises(ScorerUnavailable, match="no uvx"):
+        run_pipeline(w.ctx())
+    assert w.messages(unpaid) == [] and w.scorer.calls[-1][0] == "quality"
+    state = load_state(w.run_dir)
+    assert state["steps"][step]["status"] == "running" and not state["done"] and not state["not_scored"]
+    paid = len(w.sent)
+    w.scorer.result = None
+    assert run_pipeline(w.ctx())["done"] and (w.run_dir / "card.json").exists()
+    assert w.messages(unpaid) and not [n for n, _ in w.sent[paid:] if n in ("design", "build")]
+
+
+@pytest.mark.parametrize("out", ["quality.json", "quality-final.json"])
+def test_unusable_code_does_not_stop_the_run(tmp_path, out):
+    w = World(tmp_path)
+    w.scorer = QualityScorer(out, {**TOOL_FAILED, "unusable": "does not parse: b.py"})
+    state = run_pipeline(w.ctx())
+    assert state["done"] and not state["not_scored"]
+
+
+def test_a_failed_quality_tool_does_not_matter_below_the_gate(tmp_path):
+    w = World(tmp_path)
+    w.scorer = QualityScorer("quality.json", TOOL_FAILED)
+    w.scorer.tests = FAIL
+    state = run_pipeline(w.ctx())
+    assert state["done"] and state["not_scored"]

@@ -40,6 +40,8 @@ def _mean(values: list[float]) -> float | None:
 def static_quality(q: dict | None, w: dict, ref_loc: int, name: str = "quality.json") -> dict:
     if q is None:
         return _area(None, False, f"{name} missing")
+    if q.get("unusable"):  # whatever the tools made of it
+        return _area(0.0, True, q["unusable"])
     kloc = max(q.get("loc") or 0, 1) / 1000
     values = {**q, "loc_ratio": (q["loc"] / ref_loc) if q.get("loc") else None}
     scored, missing = [], []

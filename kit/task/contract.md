@@ -5,7 +5,8 @@ This contract is fixed. Your service must follow it exactly: an automated test s
 ## Running
 
 - Python 3.12 and FastAPI. Other pure-Python dependencies are allowed.
-- List every dependency in `requirements.txt` at the project root.
+- List every dependency in `requirements.txt` at the project root, pinned to an exact version (`name==version`).
+- Use these versions: `fastapi==0.168.5`, `uvicorn==0.58.0`, `tzdata==2026.6`, `pytest==9.2.0`, `httpx==0.29.0`. Your environment and the automated test suite install exactly these, whatever `requirements.txt` says. List the ones you use.
 - `./run.sh` at the project root starts the service in the foreground, listening on `127.0.0.1` at the port given in the `PORT` environment variable. It must not install anything or reach the network.
 - Data is kept in memory. It does not need to survive a restart.
 

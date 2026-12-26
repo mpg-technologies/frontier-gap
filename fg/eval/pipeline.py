@@ -27,6 +27,8 @@ from fg.harness import images
 from fg.harness.containers import Containers
 from fg.harness.session import Harness
 from fg.harness.types import Session
+from fg.run_artifacts import REVIEW, package_pins
+from fg.validity import read_review, rejected
 
 CRS = steps.CRS
 STEPS = ["design", "build", "score-build", *CRS, "review", "review-final", "score"]
@@ -56,7 +58,9 @@ class RunContext:
     containers: Containers
     score_fn: Callable = run_fg
     evidence_fn: Callable = collect  # test evidence for the scorecard
-    now: Callable[[], float] = time.time
+    now: Callable[[], float] = time.time  # for the record
+    clock: Callable[[], float] = time.monotonic  # for time limits: stands still while the computer sleeps
+    batch: str | None = None  # the batch a new run belongs to; a resumed run keeps its own
     progress: Callable[[str], None] = field(default=lambda _message: None, repr=False)
     state: dict = field(init=False)
     _harness: Harness | None = field(init=False, default=None)
@@ -64,7 +68,8 @@ class RunContext:
     def __post_init__(self):
         self.run_dir = Path(self.run_dir)
         self.state = load_state(self.run_dir) or {"combo": self.combo, "run": self.n, "steps": {},
-                                                  "not_scored": False, "done": False}
+                                                  "not_scored": False, "done": False,
+                                                  **({"batch": self.batch} if self.batch else {})}
         roles = {r.name: {"harness": r.harness, "model": r.model, "backend": r.backend,
                           "provider": r.provider, "reasoning_effort": r.reasoning_effort}
                  for r in self.run_roles()}
@@ -148,12 +153,13 @@ class RunContext:
     def harness(self) -> Harness:
         """The run's one Harness: every role runs in the agent image; the adapter comes from each session's role."""
         if self._harness is None:
-            self._harness = Harness(self.containers, self.cfg.prices, images.image_tag("agent"), now=self.now)
+            self._harness = Harness(self.containers, self.cfg.prices, images.image_tag("agent"), now=self.clock)
         return self._harness
 
     def session(self, name: str, role: Role, work: Path, judge: bool = False) -> Session:
         return Session(name, role, self.run_dir / "sessions" / name / "home", Path(work),
-                       f"fg-{self.run_id}-{name}", self.run_id, judge=judge)
+                       f"fg-{self.run_id}-{name}", self.run_id, judge=judge,
+                       packages=None if judge else package_pins(self.run_dir))
 
 
 # -- runs ----------------------------------------------------------------------------------------------------
@@ -174,7 +180,8 @@ def next_run_numbers(combo_dir: Path, n: int) -> list[int]:
 
 
 def unfinished_runs(combo_dir: Path) -> list[Path]:
-    return [d for d in _run_dirs(combo_dir) if not (load_state(d) or {}).get("done")]
+    """Runs to resume; one that a person rejected in review.yaml stays as it is."""
+    return [d for d in _run_dirs(combo_dir) if not (load_state(d) or {}).get("done") and not rejected(d)]
 
 
 # -- running -------------------------------------------------------------------------------------------------
@@ -226,7 +233,33 @@ def _check_step(step: str) -> None:
         raise ValueError(f"unknown step {step!r}; expected one of {', '.join(STEPS)}")
 
 
+class StepCrashed(Exception):
+    """A step crashed (provider, harness or simulated user). The run is saved; running it again retries the step."""
+
+
+def _check_crash(ctx: RunContext, step: str, entry: dict) -> None:
+    """Stop the run on a crashed step: later steps would cost money and be judged without the crashed one's work."""
+    # A review's second attempt ends in retry_outcome; its crash matters only if it left no valid rubric.
+    retry_lost = entry.get("retry_outcome") == "crashed" and not (ctx.run_dir / steps.RUBRIC_OUT[step]).is_file()
+    if entry.get("outcome") != "crashed" and not retry_lost:
+        return
+    if step in read_review(ctx.run_dir).get("accept_crash", {}):
+        ctx.report_progress(f"{step} crashed; accepted in {REVIEW}")
+        return
+    entry["status"] = "crashed"
+    ctx.save()
+    reason = (entry.get("loop") or {}).get("crash_reason") or "no reason recorded"
+    raise StepCrashed(f"{ctx.run_id}: {step} crashed: {reason}")
+
+
 def _run_step(ctx: RunContext, step: str) -> None:
+    previous = ctx.state["steps"].get(step, {})
+    if previous.get("status") == "crashed":
+        if step in read_review(ctx.run_dir).get("accept_crash", {}):
+            previous["status"] = "done"
+            ctx.save()
+            return
+        _reset(ctx, [step])
     if ctx.state["steps"].get(step, {}).get("status") == "done":
         _reset(ctx, [step])
     resuming = ctx.state["steps"].get(step, {}).get("status") == "running"
@@ -242,6 +275,7 @@ def _run_step(ctx: RunContext, step: str) -> None:
         started = time.monotonic()
         steps.STEP_FUNCS[step](ctx)
         result = f"finished ({time.monotonic() - started:.1f}s)"
+        _check_crash(ctx, step, entry)
     entry["status"] = "done"
     ctx.save()
     ctx.report_progress(f"{stage} {result}")

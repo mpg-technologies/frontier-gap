@@ -98,7 +98,8 @@ class ClaudeCode:
                 "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
 
     def _flags(self, role: Role) -> list[str]:
-        return ["--output-format", "stream-json", "--verbose", "--model", role.model,
+        effort = ["--effort", role.reasoning_effort] if role.reasoning_effort else []
+        return ["--output-format", "stream-json", "--verbose", "--model", role.model, *effort,
                 "--permission-mode", "bypassPermissions", "--disallowedTools", ",".join(DISALLOWED_TOOLS)]
 
     def argv(self, s: Session, message: str) -> list[str]:

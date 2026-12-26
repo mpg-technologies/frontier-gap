@@ -21,6 +21,7 @@ from fg.harness.types import ContainerSpec, RoundBudget, RoundResult, Session, m
 TICK = 1.0  # longest wait between budget checks while the harness is quiet
 EXIT_GRACE = 10.0  # how long a harness may take to exit after its round ended
 STDERR_LINES = 20
+PINS = "/etc/fg/packages.txt"  # where a session finds the pinned package versions
 _EOF = object()
 PODMAN_ERROR = 125  # `podman exec` itself failed (container gone, podman broken): infrastructure, resumable
 NOT_RUNNABLE = (126, 127)  # the command could not run in the container: the agent image is wrong
@@ -39,8 +40,11 @@ class Harness:
         adapter.write_config(s.home, s.role, self.prices)
         env = adapter.env(s.role) if s.judge else {**AGENT_ENV_BUILD, **adapter.env(s.role)}
         network = judge_network(s.run_id) if s.judge else build_network(s.run_id)
-        self.containers.start(ContainerSpec(s.container, self.image, {s.home: "/home/agent", s.work: "/work"},
-                                            env, [network]))
+        mounts = {s.home: "/home/agent", s.work: "/work"}
+        if s.packages:
+            mounts[s.packages] = f"{PINS}:ro"
+            env = {**env, "PIP_CONSTRAINT": PINS, "UV_CONSTRAINT": PINS}
+        self.containers.start(ContainerSpec(s.container, self.image, mounts, env, [network]))
 
     def stop(self, s: Session) -> None:
         self.containers.remove(s.container)

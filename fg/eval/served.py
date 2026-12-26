@@ -58,6 +58,14 @@ def _values(obj, key: str):
             yield from _values(v, key)
 
 
+def json_values(line: str, key: str) -> list:
+    """Every value stored under ``key`` in one line of a session file."""
+    try:
+        return list(_values(json.loads(line), key))
+    except ValueError:
+        return []
+
+
 def sample(ids: list[str], k: int = SAMPLE) -> list[str]:
     """First, last and evenly spaced ids between (a session's upstream could change part-way)."""
     if len(ids) <= k:

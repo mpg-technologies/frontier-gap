@@ -1,6 +1,6 @@
 [project]
 name = "frontier-gap"
-version = "0.1.0"
+version = "0.3.0"
 description = "Frontier Gap: compare harness + model combinations on design and code quality"
 requires-python = ">=3.12"
 license = "MIT"

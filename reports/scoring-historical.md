@@ -30,6 +30,38 @@ These bounds show the range of possible mean scores under the scoring formula.
 | pi-qwen4-35b | 69.50 | 80.50 |
 | pi-qwen4-35b-morph | 76.60 | 87.60 |
 
+## Certainty
+
+± is the 95% margin from run-to-run noise, pooled over all combinations here. A gap within its margin is
+a tie: do not rank those combinations. Margins do not adjust for comparing many pairs.
+
+| Combination | Runs | Score | ± | Lowest | Highest |
+|---|---:|---:|---:|---:|---:|
+| claude-opus | 3 | 92.1 | 1.0 | 91.2 | 92.7 |
+| pi-deepseek | 3 | 86.8 | 1.0 | 85.9 | 87.7 |
+| pi-deepseek-1214 | 3 | 85.2 | 1.0 | 84.8 | 85.4 |
+| pi-inkling-small | 2 | 84.8 | 1.2 | 84.2 | 85.3 |
+| pi-qwen4-35b | 1 | 73.5 | — | 73.5 | 73.5 |
+| pi-qwen4-35b-morph | 3 | 86.8 | 1.0 | 86.1 | 87.7 |
+
+| Pair | Gap | Margin | Verdict |
+|---|---:|---:|---|
+| claude-opus vs pi-deepseek | +5.4 | 1.4 | different |
+| claude-opus vs pi-deepseek-1214 | +6.9 | 1.4 | different |
+| claude-opus vs pi-inkling-small | +7.4 | 1.6 | different |
+| claude-opus vs pi-qwen4-35b | +18.6 | — | not enough runs |
+| claude-opus vs pi-qwen4-35b-morph | +5.3 | 1.4 | different |
+| pi-deepseek vs pi-deepseek-1214 | +1.6 | 1.4 | different |
+| pi-deepseek vs pi-inkling-small | +2.0 | 1.6 | different |
+| pi-deepseek vs pi-qwen4-35b | +13.3 | — | not enough runs |
+| pi-deepseek vs pi-qwen4-35b-morph | -0.0 | 1.4 | tie |
+| pi-deepseek-1214 vs pi-inkling-small | +0.5 | 1.6 | tie |
+| pi-deepseek-1214 vs pi-qwen4-35b | +11.7 | — | not enough runs |
+| pi-deepseek-1214 vs pi-qwen4-35b-morph | -1.6 | 1.4 | different |
+| pi-inkling-small vs pi-qwen4-35b | +11.2 | — | not enough runs |
+| pi-inkling-small vs pi-qwen4-35b-morph | -2.0 | 1.6 | different |
+| pi-qwen4-35b vs pi-qwen4-35b-morph | -13.3 | — | not enough runs |
+
 ## Mean area scores
 
 | Combination | Correctness | Requirements | Maintenance | Static | Design | Code | Tests |

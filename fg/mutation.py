@@ -12,8 +12,9 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
+from fg import sandbox
 from fg.quality import source_files
-from fg.runner import VENV, ensure_venv, safe_env, staged
+from fg.runner import VENV, _uv, ensure_venv, safe_env, staged
 
 SWAP = {ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE, ast.GtE: ast.Gt, ast.Eq: ast.NotEq, ast.NotEq: ast.Eq,
         ast.In: ast.NotIn, ast.NotIn: ast.In, ast.Is: ast.IsNot, ast.IsNot: ast.Is,
@@ -109,13 +110,37 @@ def _has_tests(app_dir: Path) -> bool:
                (p.name.startswith("test_") or p.name.endswith("_test.py")))
 
 
-def _pytest(python: Path, cwd: Path, timeout_s: float) -> bool:
+def _test_env() -> dict:
+    """No bytecode files: mutants replace the same file within a second, and Python would run the previous
+    mutant's cached bytecode when size and timestamp match, giving a different score each time."""
+    return safe_env({"PYTHONDONTWRITEBYTECODE": "1"})
+
+
+def _pytest(python: Path, cwd: Path, timeout_s: float) -> list[str]:
+    """What failed; empty when the tests pass."""
     try:
         run = subprocess.run([str(python), "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider"], cwd=cwd,
-                             capture_output=True, timeout=timeout_s, env=safe_env())
+                             capture_output=True, text=True, errors="replace", timeout=timeout_s, env=_test_env(),
+                             **sandbox.as_agent())
     except subprocess.TimeoutExpired:
-        return False
-    return run.returncode == 0
+        return ["timed out"]
+    if run.returncode == 0:
+        return []
+    return [line for line in run.stdout.splitlines() if line.startswith(("FAILED", "ERROR"))][:5] or [
+        f"pytest exited {run.returncode}"]
+
+
+def _replace(app_dir: Path, name: str, text: str) -> None:
+    """Write a source file. The tests may have put a link in its place, so nothing is ever written through one."""
+    target = app_dir / name
+    if not target.parent.resolve().is_relative_to(app_dir.resolve()):
+        raise RuntimeError(f"{name} now leads outside the project")
+    fd, new = tempfile.mkstemp(dir=target.parent)
+    with open(fd, "w") as f:
+        f.write(text)
+    Path(new).chmod(0o644)
+    sandbox.give(Path(new))
+    Path(new).replace(target)
 
 
 def mutation(app_dir: Path, timeout_s: float = 900, max_mutants: int = MAX_MUTANTS, workers: int = 4) -> dict:
@@ -130,7 +155,7 @@ def mutation(app_dir: Path, timeout_s: float = 900, max_mutants: int = MAX_MUTAN
 
 def _mutation(app_dir: Path, result: dict, timeout_s: float, max_mutants: int, workers: int) -> dict:
     python = ensure_venv(app_dir) / "bin" / "python"
-    subprocess.run(["uv", "pip", "install", "--quiet", "--python", str(python), *TEST_DEPS], check=True, env=safe_env())
+    _uv("pip", "install", "--quiet", "--python", str(python), *TEST_DEPS)
     code = {p.relative_to(app_dir).as_posix(): p.read_text() for p in source_files(app_dir)}
     chosen = _sample(candidates(code), max_mutants)
     tmp = Path(tempfile.mkdtemp(prefix="fg-mutation-"))
@@ -138,20 +163,24 @@ def _mutation(app_dir: Path, result: dict, timeout_s: float, max_mutants: int, w
         copies = []
         for w in range(workers):
             copy = tmp / f"w{w}"
-            shutil.copytree(app_dir, copy, ignore=shutil.ignore_patterns(VENV, "__pycache__", ".git"))
+            shutil.copytree(app_dir, copy, symlinks=True, ignore=shutil.ignore_patterns(VENV, "__pycache__", ".git"))
+            if (copy / "run.sh").is_file():
+                (copy / "run.sh").chmod(0o755)  # an older kit lost this bit, and tests start the server
             copies.append(copy)
-        if not _pytest(python, copies[0], timeout_s):
+        sandbox.give(tmp)
+        failures = _pytest(python, copies[0], timeout_s)
+        if failures:
             result["reason"] = "the workspace's own tests fail before mutation"
+            result["failed_tests"] = failures
             return result
         per_mutant = max(30.0, timeout_s / max(1, len(chosen)) * workers)
 
         def run(w: int) -> list[tuple[Candidate, bool]]:
             done = []
             for c in chosen[w::workers]:
-                target = copies[w] / c.file
-                target.write_text(mutate_source(code[c.file], c.index))
-                done.append((c, not _pytest(python, copies[w], per_mutant)))
-                target.write_text(code[c.file])
+                _replace(copies[w], c.file, mutate_source(code[c.file], c.index))
+                done.append((c, bool(_pytest(python, copies[w], per_mutant))))
+                _replace(copies[w], c.file, code[c.file])
             return done
 
         with ThreadPoolExecutor(workers) as pool:

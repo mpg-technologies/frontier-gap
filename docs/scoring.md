@@ -3,7 +3,7 @@
 The [comparison](../reports/scoring-historical.md) uses the same saved submissions under both formulas.
 The pipeline collects test evidence and writes `scorecard.json`. It also saves the original score in
 `card.json` for historical comparison and the legacy `fg report` command. If evidence
-collection fails (for example a submission pins a package the offline evidence image has not cached), the run
+collection fails (for example PyPI cannot be reached for a package the image lacks), the run
 is kept and `scorecard.json` says `incomplete` with the reason. Use `--profile legacy` for the old score.
 
 ```sh
@@ -16,6 +16,72 @@ The comparison checks saved original totals against fresh calculations. It reads
 `<root>/<combo>/<run>/card.json` and sibling measurements. Use a root with one experiment design.
 Runs without a legacy card are outside the comparison. Incomplete measurements produce a nonzero exit.
 No agent code or model calls are needed for scoring.
+
+## When a run has no score
+
+A scoring problem never becomes a low score. `scorecard.json` has one of these statuses:
+
+| Status | Meaning |
+|---|---|
+| `scored` | Everything needed was measured |
+| `below gate` | The build failed the 90% entry check: a real result |
+| `invalid` | A model step crashed or the wrong provider served it, so the run says nothing about the model |
+| `incomplete` | Something could not be measured. `reason` says what |
+
+`fg compare` lists invalid and incomplete runs with their reasons and leaves them out of every mean.
+
+A person can record a decision about one run in `review.yaml` in its folder. Every entry needs a reason:
+
+```yaml
+accept_crash:
+  build: The model stopped its own session after finishing; the service was complete.
+own_tests_fail: The submitted test asserts the wrong date, so zero for mutation is right.
+invalid: The run used the wrong prompt.
+```
+
+## Checking the scorer
+
+`uv run python -m fg calibrate` scores projects whose results are known (`kit/private/calibration/cases.yaml`) in the
+real images and fails if any result differs. It calls no model and takes about a minute. It covers restart tests at
+the app, storage and process level, HTTP middleware, old time zone names, real gaps in tests, repeatable mutation
+testing, and the hidden tests on a correct app. Run it after any change to the kit or images.
+`scripts/run_open_evals.sh` runs it before every batch. When a run exposes a new scorer gap, add a case for it.
+
+## Pinned packages and task versions
+
+From task version 2 the contract names exact package versions and `kit/task/packages.txt` pins them with everything
+they install. pip in the model's container refuses any other version, and the scorer installs the pinned ones whatever
+`requirements.txt` says. Each run keeps its own copy in `packages.txt` and records `task_version` in `meta.yaml`.
+Runs from before this (task version 1) chose their own versions and are still scored with those.
+
+Versions of the task are never compared: `fg compare` refuses a folder with both unless `--task N` picks one, and
+a batch started on one version cannot be resumed on another. A model may still add another pure-Python
+package; only its exact version is then its own choice.
+
+## Batches
+
+`scripts/run_open_evals.sh` starts a new batch every time, with a full set of new runs even for a combination that ran
+before. It first shows how many runs it will start and what they should cost, from what saved runs cost, and asks.
+`--resume` finishes the last unfinished batch and pays only for what is left. If the last batch is unfinished, a plain
+start stops and asks for `--resume` or `--new`. Invalid runs are replaced. `fg batch list` shows every batch.
+A finished run without a score shows as `needs scoring`; `--resume` then only repeats the scoring, which is free.
+
+```sh
+uv run python -m fg compare runs --expanded --batch 2026-12-26-a                          # one batch
+uv run python -m fg compare runs --expanded --batch 2026-12-26-a --batch 2026-12-28-a     # against each other
+uv run python -m fg compare runs --expanded --task 2                                      # all batches combined
+```
+
+Two batches of the same combination should tie. If they do not, something other than the model setup changed, such as
+the provider or the kit. Combine batches to narrow the margins. Runs saved before batches, or started with plain
+`fg run`, belong to the batch `earlier`.
+
+## Reading a comparison
+
+The Certainty section gives each combination's mean with a 95% margin, and a verdict per pair. The margin uses the
+run-to-run spread pooled over all combinations in the comparison. A gap within its margin is a `tie`: do not rank those
+combinations. With five runs each and the usual spread of about 1.4 points, only gaps of about 2 points or more stand
+out. The verdicts do not adjust for comparing many pairs at once, so expect about one false "different" in 20 pairs.
 
 ## Points
 
@@ -34,8 +100,8 @@ Check failed attempts for infrastructure issues before interpreting delivery.
 | Code | 10 | Mean of initial and final code reviews |
 | Test strength | 10 | 4 for raw initial mutation percentage, 4 for common fault detection, 2 for regression test effectiveness |
 
-The raw mutation percentage has no 80% ceiling. Missing or failing submitted tests receive zero
-for mutation. Unavailable measurements leave a run incomplete. Historical data inherits the
+The raw mutation percentage has no 80% ceiling. Missing tests receive zero
+for mutation. Submitted tests that fail in the scorer leave the run incomplete until someone checks why. Unavailable measurements leave a run incomplete. Historical data inherits the
 original mutation runner's treatment of timeouts and hidden test execution. Inventory checks
 cannot retrospectively prove every test ran. Static and footprint anchors use the original benchmarks.
 
@@ -58,19 +124,23 @@ describe performance under this formula and cannot establish general model equiv
 ## Collecting the missing 11 points
 
 `fg images build` builds the evidence image on the installed scorer image. Its build caches
-the Python wheels used in the archived snapshots. New dependencies require additional
-cached wheels. Change the image tag or rebuild it when changing dependencies.
+the Python wheels used in the archived snapshots. When a project needs a
+version the image lacks, the scorer downloads it once into `runs/.packages/` and reuses it for that exact
+`requirements.txt` only, so other runs keep the versions they were scored with. The download container reaches only
+PyPI, installs prebuilt wheels and never runs project code; the tests still run offline. If a download fails, the run
+is `incomplete`; `fg evidence <run>` tries again.
 
 ```sh
 SCORER=$(uv run python -c 'from fg.eval.scorer import scorer_image; print(scorer_image())')
-podman build --build-arg SCORER="$SCORER" -t localhost/fg-evidence:1 kit/containers/evidence
+EVIDENCE=$(uv run python -c 'from fg.harness.images import image_tag; print(image_tag("evidence"))')
+podman build --build-arg SCORER="$SCORER" -t "$EVIDENCE" kit/containers/evidence
 uv run python -m fg evidence runs --jobs 4
 uv run python -m fg compare runs --out reports/scoring-measured.md --json runs/scoring-measured.json
 uv run python -m fg evidence runs --acceptance --jobs 4
 uv run python -m fg compare runs --expanded --out reports/scoring-expanded.md --json runs/scoring-expanded.json
 ```
 
-Both evidence commands also accept a single tagged run directory. The first runs the submission's
+Both evidence commands also accept a single tagged run directory, or `--batch NAME` for one batch. The first runs the submission's
 pytest suite under a private FastAPI probe. The second reruns the cumulative hidden suite at the
 five maintenance tags. The initial build's base and ambiguity checks remain unchanged. Original
 footprints, legacy cards and reviewer results remain in place. Use `score --profile expanded`
@@ -78,8 +148,13 @@ to select replayed acceptance for one run. The measured profile uses the accepta
 footprints. New footprints can use the 45-case inventory. Existing ones retain their original 26.
 
 Each probe uses a fresh temporary app copy and Python process inside an offline Podman
-container. A snapshot first runs without an injected fault. A fault that no test exercises
-earns zero. For faults exercised by the control, the worker replays the suite with one
+container. A snapshot first runs without an injected fault. Lost rooms and lost bookings
+are also injected in SQLite itself, for tests that restart only the storage layer or a real server process. If no
+test restarts anything, or a restart test never stored that kind of data, those faults earn zero. An app that opens
+its database again for every request has not restarted, so that alone earns nothing. Any other fault that no test exercises over HTTP is `unmeasured`: the
+rule may be tested directly in Python, which the probe cannot see. It is left out of the percentages and listed on the
+scorecard. More than two unmeasured faults out of 16 make the run incomplete, and so do more
+than two earlier faults that could not be measured again on the final code. For faults exercised by the control, the worker replays the suite with one
 altered API response behavior at a time. A detection requires a new test-call failure in
 a test that encountered the altered behavior. Failures already present in the control earn
 no credit. Test setup failures alone do not count as detections. Unexpected collection,
@@ -93,8 +168,8 @@ Use the same probe version and scorer image for comparisons.
 | Maintenance tests | 5 | Two new faults per stage, one point per stage |
 | Regression detection | 2 | Fourteen earlier faults replayed on the final submission |
 
-These are behavioral probes of the submitted in-process FastAPI tests. They can miss
-coverage provided exclusively by unit tests, direct database checks or external servers.
+These are behavioral probes of the submitted in-process FastAPI tests. Coverage
+provided exclusively by unit tests is reported as unmeasured, not as missing.
 They measure what the entire suite catches at each tag. They do not attribute a detection
 to a specific newly written test. With two faults per change the resolution is coarse.
 A high score should be interpreted alongside the independent hidden acceptance results.

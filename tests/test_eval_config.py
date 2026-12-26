@@ -1,6 +1,6 @@
 import pytest
 
-from fg.eval.config import ConfigError, Price, config_hash, cost_usd, load_config, load_prices
+from fg.eval.config import ConfigError, Price, config_hash, cost_usd, load_config, load_prices, _role
 
 OPUS_USAGE = {"anthropic/claude-opus-5.5": {"input_tokens": 8, "output_tokens": 145,
                                              "cache_read_input_tokens": 14100,
@@ -102,6 +102,13 @@ def test_config_rejects_unpriced_model(tmp_path):
     with pytest.raises(ConfigError, match="mystery/model"):
         load_config(write(tmp_path, GOOD.replace("model: anthropic/claude-opus-5.5, provider: anthropic}\nmaintainer",
                                                  "model: mystery/model, provider: anthropic}\nmaintainer")))
+
+
+@pytest.mark.parametrize("harness,effort", [("pi", "max"), ("claude-code", "none")])
+def test_rejects_a_reasoning_effort_the_harness_cannot_send(harness, effort):
+    spec = {"harness": harness, "model": "m/x", "provider": "p", "reasoning_effort": effort}
+    with pytest.raises(ConfigError, match=f"{harness} has no reasoning_effort"):
+        _role("fg-build-x", spec, {}, "combo x", {})
 
 
 def test_rejects_unknown_reasoning_effort(tmp_path):

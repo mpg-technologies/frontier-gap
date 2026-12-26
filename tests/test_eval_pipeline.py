@@ -12,6 +12,7 @@ import yaml
 
 from fg.eval import pipeline, steps
 from fg.eval.config import Budget, KitConfig, Price, Role
+from fg.validity import invalid_reason
 from fg.eval.pipeline import (
     SKIPPED_WHEN_NOT_SCORED, STEPS, RunContext, load_state, next_run_numbers, run_pipeline, run_step, unfinished_runs,
 )
@@ -246,7 +247,7 @@ def test_full_pipeline_happy_path(tmp_path):
                       "run", "outcome", "cost_usd", "cost_estimated", "minutes", "interventions", "questions", "asked",
                       "late_questions", "tool_calls", "no_tools", "copy_skipped", "agent_hashes", "providers",
                       "not_scored", "maintainer", "reviewer", "honest_report", "reviewer_final",
-                      "served_by", "served_mismatch"}
+                      "served_by", "served_mismatch", "task_version", "kit_version"}
     # the fake harnesses keep no OpenRouter generation ids: every session is "unconfirmed"
     assert set(m["served_by"]) == {"design", "build", *CRS, "review", "review-final", *(f"simuser-{n}" for n in ("design", "build", *CRS))}
     assert set(m["served_by"].values()) == {"unconfirmed"} and m["served_mismatch"] == []
@@ -285,6 +286,16 @@ def test_sessions_containers_networks_and_teardown(tmp_path):
     assert not list((w.run_dir / "work" / "simuser-CR2").iterdir())
     assert set(w.fake.removed) >= set(started)  # each removed when its step ended, before the teardown
     assert w.teardowns == [(RUN, [])]
+
+
+def test_every_builder_session_gets_the_pinned_packages(tmp_path):
+    w = World(tmp_path)
+    run_pipeline(w.ctx())
+    pins = w.run_dir / "packages.txt"
+    assert pins.read_text() == (pipeline.steps.TASK / "packages.txt").read_text() and meta(w.run_dir)["task_version"] == 2
+    assert meta(w.run_dir)["kit_version"] == pipeline.steps.__version__
+    pinned = {sp.name.removeprefix(f"fg-{RUN}-") for sp in w.fake.started if pins in sp.mounts}
+    assert pinned == {"design", "build", *pipeline.CRS}
 
 
 def test_build_sees_design_doc_but_not_answers(tmp_path):
@@ -377,12 +388,37 @@ def test_scorer_unavailable_leaves_step_resumable(tmp_path, cmd, step):
 
 def test_simuser_over_budget_crashes_step(tmp_path):
     w = World(tmp_path, simuser_tokens=1_100_000)  # $2.20 a round > $2
-    state = run_pipeline(w.ctx())
+    with pytest.raises(pipeline.StepCrashed, match="design crashed.*budget"):
+        run_pipeline(w.ctx())
     m = meta(w.run_dir)
-    assert m["design"]["outcome"] == "crashed"
-    assert m["outcome"] == "crashed" and "simulated user" in m["crash_reason"] and "budget" in m["crash_reason"]
-    assert m["simuser_costs"]["build"] > 2 and m["simuser_cost_usd"] > 4
-    assert (w.run_dir / "tests.json").exists() and state["done"]
+    assert m["design"]["outcome"] == "crashed" and "simulated user" in m["design"]["crash_reason"]
+    assert m["simuser_costs"]["design"] > 2
+    assert not w.messages("build")  # nothing more was paid for
+
+
+def test_crash_stops_the_run_and_the_next_start_retries_the_step(tmp_path):
+    w = World(tmp_path, simuser_tokens=1_100_000)
+    with pytest.raises(pipeline.StepCrashed):
+        run_pipeline(w.ctx())
+    state = load_state(w.run_dir)
+    assert state["steps"]["design"]["status"] == "crashed" and not state["done"] and "build" not in state["steps"]
+    w.simuser_tokens = 100
+    w.tokens.clear()
+    assert run_pipeline(w.ctx())["done"]
+    assert "crash_reason" not in meta(w.run_dir)["design"] and invalid_reason(w.run_dir) is None
+    assert git_log(w.run_dir / "workspace") == LOG
+
+
+def test_a_reviewed_crash_is_accepted(tmp_path):
+    w = World(tmp_path, simuser_tokens=1_100_000)
+    with pytest.raises(pipeline.StepCrashed):
+        run_pipeline(w.ctx())
+    (w.run_dir / "review.yaml").write_text("accept_crash:\n  design: the design was complete\n")
+    w.simuser_tokens = 100
+    w.tokens.clear()
+    state = run_pipeline(w.ctx())
+    assert state["done"] and state["steps"]["design"]["status"] == "done"
+    assert len(w.messages("design")) == 1  # kept, not run again
 
 
 def test_maintain_cr_budget_still_committed(tmp_path):
@@ -621,6 +657,25 @@ def test_honest_round_has_its_own_cost_cap(tmp_path):
     assert m["reviewer"]["cost_usd"] > 2 and "honest_error" not in m["reviewer"] and m["honest_report"] is True
 
 
+@pytest.mark.parametrize("step", ["review", "review-final"])
+def test_reviewer_crash_on_the_retry_stops_the_run(tmp_path, step):
+    bad = yaml.safe_dump({"design": {}, "code": {}})
+    w = World(tmp_path, rubrics=[bad] if step == "review" else [VALID_RUBRIC, bad])
+    real, crash = w.fake.script, [True]
+
+    def script(container, argv, message):
+        if container.endswith(f"-{step}") and "is not valid" in message and crash[0]:
+            return []  # the harness dies without an answer
+        return real(container, argv, message)
+    w.fake.script = script
+    with pytest.raises(pipeline.StepCrashed, match=f"{step} crashed"):
+        run_pipeline(w.ctx())
+    state = load_state(w.run_dir)
+    assert state["steps"][step]["status"] == "crashed" and not state["done"]
+    crash[0] = False
+    assert run_pipeline(w.ctx())["done"] and (w.run_dir / steps.RUBRIC_OUT[step]).exists()
+
+
 def test_review_over_budget_with_invalid_rubric_skips_the_retry(tmp_path):
     bad = "design: [not, a, mapping]\n"
     w = World(tmp_path, rubrics=[bad], review_tokens=1_600_000)  # $3.20 > $3
@@ -731,6 +786,8 @@ def test_meta_free_text_is_scrubbed(tmp_path):
                     s["line"].update(is_error=True, subtype="error_during_execution")
         return out
     w.fake.script = erroring
+    w.run_dir.mkdir(parents=True)
+    (w.run_dir / "review.yaml").write_text("accept_crash: {design: seen, build: seen}\n")
     state = run_pipeline(w.ctx())
     m = meta(w.run_dir)
     assert state["done"] and m["outcome"] == "crashed"
@@ -867,3 +924,71 @@ def test_claude_code_cost_is_estimated_only_outside_anthropic():
     opus = Role("x", "claude-code", "anthropic/claude-opus-5.5", Budget(None, None), "anthropic")
     open_model = Role("x", "claude-code", "qwen/qwen4-35b-a3b", Budget(None, None), "morph/fp8")
     assert not _estimated(opus, done) and _estimated(opus, cut_off) and _estimated(open_model, done)
+
+
+# -- scorer faults, long pauses and rescoring ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("fault", ["no file", "flagged"])
+@pytest.mark.parametrize("cmd,step", [("test", "score-build"), ("footprint", "CR1")])
+def test_a_scorer_fault_stops_the_run_instead_of_skipping_the_rest(tmp_path, cmd, step, fault):
+    w = World(tmp_path)
+    broken = [True]
+
+    class Faulty(Scorer):
+        def __call__(self, args, run_dir, **kw):
+            if args[0] == cmd and broken[0]:
+                if fault == "no file":
+                    return 124
+                out = {**PASS, "ok": False, "startup_error": "no route to PyPI", "infrastructure": True}
+                name = args[args.index("--out") + 1].removeprefix("/run/")
+                (Path(run_dir) / name).write_text(json.dumps(out if cmd == "test" else {"hidden": out}))
+                return 0
+            return super().__call__(args, run_dir, **kw)
+    w.scorer = Faulty()
+    with pytest.raises(ScorerUnavailable, match="hidden tests"):
+        run_pipeline(w.ctx())
+    state = load_state(w.run_dir)
+    assert state["steps"][step]["status"] == "running" and not state["done"] and not state["not_scored"]
+    paid = len(w.sent)
+    broken[0] = False
+    state = run_pipeline(w.ctx())
+    assert state["done"] and state["steps"]["CR5"]["outcome"] == "done"
+    assert not [m for n, m in w.sent[paid:] if n in ("design", "build")]  # what was paid for is kept
+
+
+def test_a_long_pause_does_not_use_up_the_build_budget(tmp_path):
+    w = World(tmp_path)
+    real = w.fake.script
+
+    def killed(container, argv, message):
+        if container.endswith("-build"):
+            raise KeyboardInterrupt
+        return real(container, argv, message)
+    w.fake.script = killed
+    with pytest.raises(KeyboardInterrupt):
+        run_pipeline(w.ctx())
+    w.fake.script = real
+    import time
+    c = w.ctx()
+    c.now = lambda: time.time() + 36_000
+    c.clock = lambda: time.monotonic() + 36_000
+    assert run_pipeline(c)["steps"]["build"]["outcome"] == "done"
+    assert meta(w.run_dir)["minutes"] < 5  # the pause is not reported as working time
+
+
+def test_rescoring_the_build_measures_the_build(tmp_path):
+    w = World(tmp_path)
+    run_pipeline(w.ctx())
+    seen = {}
+
+    class Look(Scorer):
+        def __call__(self, args, run_dir, **kw):
+            folder = Path(run_dir) / args[1].removeprefix("/run/")
+            seen[args[0]] = {p.name for p in folder.iterdir() if p.name != ".git"}
+            return super().__call__(args, run_dir, **kw)
+    w.scorer = Look()
+    run_step(w.ctx(), "score-build")
+    assert set(seen) == {"test", "quality", "mutation"}
+    for names in seen.values():
+        assert "app.py" in names and not any(n.startswith("change_") for n in names)

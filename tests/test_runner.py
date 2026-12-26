@@ -1,6 +1,9 @@
 import shutil
+import subprocess
 import time
 from pathlib import Path
+
+import pytest
 
 from fg.runner import run_hidden_tests
 
@@ -84,3 +87,31 @@ def test_app_runs_from_a_private_copy(tmp_path):
     r = run_hidden_tests(app, tests_dir=FIX / "tiny_tests")
     assert r["ok"] and (r["passed"], r["total"]) == (2, 2)
     assert sorted(p.relative_to(app) for p in app.rglob("*")) == before  # no venv, db or cache left in the app dir
+
+
+@pytest.mark.parametrize("requirement,stderr,infrastructure", [
+    ("idna", "error: Failed to fetch: `https://pypi.org/simple/idna/`\n  Caused by: dns error", True),
+    ("nope", "No solution found: Because nope was not found in the package registry", False)])
+def test_a_failed_install_says_whose_fault_it_is(tmp_path, monkeypatch, requirement, stderr, infrastructure):
+    from fg import runner
+
+    def fail(app_dir):
+        raise subprocess.CalledProcessError(1, ["uv"], stderr=stderr)
+    monkeypatch.setattr(runner, "ensure_venv", fail)
+    (tmp_path / "requirements.txt").write_text(requirement)
+    r = run_hidden_tests(tmp_path, tests_dir=FIX / "tiny_tests")
+    assert bool(r.get("infrastructure")) is infrastructure and stderr[:20] in r["startup_error"]
+
+
+def test_install_errors_are_kept(tmp_path):
+    from fg.runner import ensure_venv
+    (tmp_path / "requirements.txt").write_text("not a valid line !!\n")
+    with pytest.raises(subprocess.CalledProcessError) as e:
+        ensure_venv(tmp_path)
+    assert "not a valid line" in e.value.stderr
+
+
+def test_a_broken_hidden_suite_is_the_scorers_fault(tmp_path):
+    (tmp_path / "test_x.py").write_text("import nothing_like_this\n")
+    r = run_hidden_tests(FIX / "tiny_app", tests_dir=tmp_path)
+    assert r["infrastructure"] and not r["ok"]

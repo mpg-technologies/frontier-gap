@@ -86,6 +86,15 @@ def test_start_builds_the_container_spec(tmp_path):
     assert (s.home / ".codex" / "config.toml").is_file() and s.work.is_dir()
 
 
+def test_pinned_packages_reach_the_builder_read_only(tmp_path):
+    fake, h, s = setup(tmp_path, "codex", lambda *a: [])
+    s.packages = tmp_path / "packages.txt"
+    h.start(s)
+    spec = fake.started[-1]
+    assert spec.mounts[s.packages] == "/etc/fg/packages.txt:ro"
+    assert spec.env["PIP_CONSTRAINT"] == spec.env["UV_CONSTRAINT"] == "/etc/fg/packages.txt"
+
+
 def test_judge_session_joins_judge_network_without_proxy(tmp_path):
     fake, h, s = setup(tmp_path, "codex", lambda *a: [], judge=True)
     spec = fake.started[0]

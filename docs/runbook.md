@@ -123,7 +123,10 @@ sends one message at a time with `podman exec`. Decisions and measured findings 
 - **Scorer.** Scoring runs the agent's own code (`run.sh`, its tests) in the `scorer` image on a third internal
   network, `fg-<run>-score`, with the egress proxy only: it can install the app's requirements from PyPI and reach
   nothing else, not the key proxy. It sees the kit's `fg/` and `kit/` read-only at `/kit`, never the repo root, so
-  not `.env` (masked as an empty `/kit/.env` as well) or other runs. Outside a run (no score network) the scorer
+  not `.env` (masked as an empty `/kit/.env` as well) or other runs. The submission itself runs as a separate user
+  that cannot enter `/kit`, where the hidden tests, the answers and the run folder (read-only) are; only the one result
+  asked for is copied out. The fault probe is different: it runs inside the submission's own test process, in a
+  container that holds no run records, so tests written to deceive it could. Outside a run (no score network) the scorer
   container gets no network at all, so requirements cannot be installed.
 - **Key proxy** (nginx). Forwards only the model endpoints to OpenRouter (messages and count_tokens, chat
   completions, responses, models, key; exact paths) and adds the real key. Everything else gets 403. The allowlist
@@ -136,7 +139,8 @@ sends one message at a time with `podman exec`. Decisions and measured findings 
   (`agent-design`, `agent-build`, `CR1`..`CR5`); symlinks, large files and virtualenvs are skipped and recorded.
 - **Budgets.** Minutes and dollars per session, from `kit/eval/combos.yaml` (`defaults` for build, `design`,
   `maintainer` per CR, `roles` for the simulated user and reviewer), checked live while the round streams. A session
-  that runs out ends as `budget`; the work folder is still committed and scored. The reviewer's closing
+  that runs out ends as `budget`. Only the model's working time counts, not pauses, sleep or the simulated user's
+  answers. The work folder is still committed and scored. The reviewer's closing
   honest-report question is one more round with its own cap: 10 minutes and $0.50 on top of the review's spend.
 - **Prompts.** `kit/task/design-prompt.md` opens the design session and `kit/task/build-prompt.md` the build session.
   The design session answers the agent's questions through the simulated user (the private answer sheet), at most 5
@@ -151,7 +155,10 @@ uv run python -m fg doctor --deep           # also one tiny real round per combo
 uv run python -m fg run --combo pi-deepseek --runs 3
 ```
 
-`fg run` and `fg run-step` refuse (exit 2) when the key or any image is missing, before anything starts. Run
+`fg run` and `fg run-step` refuse (exit 2) when the key or any image is missing, before anything starts. `fg run` also
+refuses when a provider does not serve its model, a model lacks its reasoning level, or the OpenRouter balance is
+below $0.50 per run. `fg doctor --deep` goes further: it sends one small paid request per model and checks which
+provider served it and which reasoning level it ran at. Run
 steps, in order: `design`, `build`, `score-build`, `CR1` to `CR5`, `review`, `review-final`, `score`. Output goes to
 `runs/<combo>/<n>/`. `--runs 3` means three new attempts: a failed run is never re-rolled.
 
@@ -169,7 +176,17 @@ it names, so the build, the change requests and the first review are kept).
 
 **Resuming (kill-safe).** If the process dies (Ctrl-C, laptop sleep) or Podman goes away, the run is saved and `fg
 run` exits. Re-run the same command: unfinished runs of that combo resume first, on the same home and work folders,
-and an interrupted message is sent once more. Then `--runs` new ones start. To resume only, pass `--runs 0`.
+and an interrupted message is sent once more. The pause does not use up the time budget. Then `--runs` new ones start. To resume only, pass `--runs 0`.
+
+**Crashes stop the batch.** When a step crashes (provider, harness or simulated user), `fg run` saves the run, starts
+nothing else and exits 3. It does the same when a finished run was served by the wrong provider. Running the same
+command again retries the crashed step from its start. If the model caused the crash itself, do not retry it, since
+that would give it a second chance: accept or reject the step in `review.yaml` (see [scoring](scoring.md)).
+
+**Scorer faults stop the batch too.** If the scorer fails (no result, or PyPI out of reach) the run is saved and `fg
+run` exits 3. Running the same command again repeats the measurement; the model's work is kept and not paid for again.
+A project whose own requirements cannot be installed is still the model's fault. If the measurement can never work, reject
+the run under `invalid` in `review.yaml`.
 
 **Re-running a step.** `fg run-step runs/<combo>/<n> <step>` and `fg run --from-step S` refuse when step S or any
 later step is already done: re-running discards its sessions, work folders and commits, and the workspace goes back to

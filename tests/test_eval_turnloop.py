@@ -59,6 +59,10 @@ class ScriptedHarness:
         self.steps = list(steps)
         self.sent: list[str] = []
         self.budgets = []
+        self.time = 500.0
+
+    def now(self):
+        return self.time
 
     def round(self, s, message, budget, on_session_id):
         self.sent.append(message)
@@ -253,7 +257,7 @@ def test_round_budget_carries_deadline_and_prior_cost(tmp_path):
     h, s, st = setup(tmp_path, reply("Q?", cost=0.5), reply("Done.", files=["run.sh"], cost=0.7))
     assert run(h, s, st, BuildPolicy(), Simuser(C(None), C()), budget=Budget(10, 2.5)) == "done"
     b1, b2 = h.budgets
-    assert b1.deadline == 1000.0 + 600 and b1.max_cost_usd == 2.5 and b1.prior_cost_usd == 0.0
+    assert b1.deadline == h.time + 600 and b1.max_cost_usd == 2.5 and b1.prior_cost_usd == 0.0
     assert b2.prior_cost_usd == 0.5 and st.cost_usd == 0.7
 
 
@@ -382,3 +386,23 @@ def test_required_file_must_be_a_file(tmp_path):
     (tmp_path / "run.sh").mkdir()
     assert not BuildPolicy().done(tmp_path)
     assert MaintainPolicy().done(tmp_path)
+
+
+def test_only_time_spent_working_counts_against_the_budget(tmp_path):
+    """Resumed much later, on another clock: the session has what it had left when it stopped."""
+    def killed(s, message):
+        raise KeyboardInterrupt
+
+    def slow(s, message):
+        h.time += 60 * 60
+        return reply("What about X?")(s, message)
+    h, s, st = setup(tmp_path, slow, killed)
+    rec = Recorder()
+    with pytest.raises(KeyboardInterrupt):
+        run(h, s, st, BuildPolicy(), Simuser(C(None)), rec=rec)
+    assert h.budgets[0].deadline == 500 + 90 * 60
+    later = ScriptedHarness(reply("Done.", files=["run.sh"]))
+    later.time = 9_000_000.0
+    st = LoopState.from_dict(rec.saved[-1])
+    assert run(later, s, st, BuildPolicy(), Simuser(C())) == "done"
+    assert later.budgets[0].deadline == 9_000_000 + 30 * 60

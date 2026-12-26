@@ -1,6 +1,30 @@
 """Compare the same attempts under the original formula and one scoring profile."""
 from collections import defaultdict
-from statistics import mean
+from statistics import mean, variance
+
+# Two-sided 95% Student t values by degrees of freedom: with few runs the usual "2 standard errors" is too generous.
+T95 = {1: 12.71, 2: 4.30, 3: 3.18, 4: 2.78, 5: 2.57, 6: 2.45, 7: 2.36, 8: 2.31, 9: 2.26, 10: 2.23, 12: 2.18, 15: 2.13,
+       20: 2.09, 30: 2.04, 60: 2.00}
+
+
+def noise(groups):
+    """Run-to-run standard deviation pooled over every combination with repeats, times its 95% t value (the margin
+    for one run), or None without repeats. One combination's few runs alone would estimate it badly."""
+    repeated = [g for g in groups if len(g) > 1]
+    df = sum(len(g) - 1 for g in repeated)
+    if not df:
+        return None
+    sd = (sum((len(g) - 1) * variance(g) for g in repeated) / df) ** .5
+    return sd * T95[max(k for k in T95 if k <= df)]
+
+
+def verdict(a, b, unit):
+    """The gap between two groups' means, the 95% margin for it, and whether it is larger than that."""
+    gap = mean(a) - mean(b)
+    if unit is None or min(len(a), len(b)) < 2:
+        return gap, None, "not enough runs"
+    margin = unit * (1 / len(a) + 1 / len(b)) ** .5
+    return gap, margin, "tie" if abs(gap) <= margin else "different"
 
 
 def comparison(cards):
@@ -11,6 +35,8 @@ def comparison(cards):
         raise ValueError("cannot mix different fault inventories")
     if len({c.get("suite") for c in cards if c["status"] == "scored"}) > 1:
         raise ValueError("cannot mix different acceptance inventories")
+    if len({c.get("task", 1) for c in cards}) > 1:
+        raise ValueError("cannot mix runs of different task versions")
     groups = defaultdict(list)
     for c in cards:
         groups[c["combo"]].append(c)
@@ -59,7 +85,7 @@ def comparison(cards):
     if evidence:
         lines += ["", "## Measured test effectiveness", "",
                   "Mean points earned from API fault probes. A test must observe the injected behavior and",
-                  "fail where its control passed. Direct storage checks and external servers can escape detection.", "",
+                  "fail where its control passed. Probes before December 25, 2026 missed storage checks and external servers.", "",
                   "| Combination | Build / 4 | Changes / 5 | Regression / 2 | Total / 11 |",
                   "|---|---:|---:|---:|---:|", *evidence]
     if bounds:
@@ -67,6 +93,28 @@ def comparison(cards):
                   "The 11 points requiring new test evidence are set to zero and then to full credit.",
                   "These bounds show the range of possible mean scores under the scoring formula.", "",
                   "| Combination | Minimum | Maximum |", "|---|---:|---:|", *bounds]
+    scored = {k: [c["total"] for c in g if c["total"] is not None] for k, g in sorted(groups.items())}
+    scored = {k: v for k, v in scored.items() if v}
+    lines += ["", "## Certainty", "",
+              "± is the 95% margin from run-to-run noise, pooled over all combinations here. A gap within its margin is",
+              "a tie: do not rank those combinations. Margins do not adjust for comparing many pairs.", "", "| Combination | Runs | Score | ± | Lowest | Highest |",
+              "|---|---:|---:|---:|---:|---:|"]
+    unit = noise(scored.values())
+    for k, v in scored.items():
+        e = unit / len(v) ** .5 if unit is not None and len(v) > 1 else None
+        lines.append(f"| {k} | {len(v)} | {mean(v):.1f} | {f'{e:.1f}' if e is not None else '—'} | "
+                     f"{min(v):.1f} | {max(v):.1f} |")
+    names = list(scored)
+    if len(names) > 1:
+        lines += ["", "| Pair | Gap | Margin | Verdict |", "|---|---:|---:|---|"]
+        for i, x in enumerate(names):
+            for y in names[i + 1:]:
+                gap, margin, word = verdict(scored[x], scored[y], unit)
+                lines.append(f"| {x} vs {y} | {gap:+.1f} | {f'{margin:.1f}' if margin is not None else '—'} | {word} |")
+    excluded = [f"- {c['combo']} run {c['run']} ({c['status']}): {c.get('reason', '')}" for c in cards
+                if c["status"] in ("invalid", "incomplete")]
+    if excluded:
+        lines += ["", "## Runs left out", "", *excluded]
     lines += ["", "## Mean area scores", "",
               "| Combination | Correctness | Requirements | Maintenance | Static | Design | Code | Tests |",
               "|---|---:|---:|---:|---:|---:|---:|---:|", *detail, "", "## Individual attempts", "",

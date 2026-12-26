@@ -32,6 +32,49 @@ def test_regression_and_new_faults_are_disjoint():
         evidence.summarize(data)
 
 
+def test_unmeasured_faults_are_left_out_not_counted_as_misses(run):
+    data = stages()
+    data["agent-build"]["outcomes"]["0-b"] = "unmeasured"
+    data["CR1"]["outcomes"].update({"1-a": "unmeasured"})
+    path = run / "test-evidence.json"
+    path.write_text(json.dumps(evidence.summarize(data)))
+    card = score(run)
+    assert card["test_strength"]["common_faults"] == 100 and card["unmeasured"] == ["0-b", "1-a"]
+    data["CR1"]["outcomes"]["1-b"] = "unmeasured"  # a whole stage: left out of the mean, and now too many
+    assert evidence.summarize(data)["maintenance_tests"]["CR1"] is None
+    path.write_text(json.dumps(evidence.summarize(data)))
+    card = score(run)
+    assert card["status"] == "incomplete" and card["total"] is None and "gap in the scorer" in card["reason"]
+
+
+def test_too_few_regression_measurements_make_the_run_incomplete(run):
+    data = stages()
+    earlier = [n for s in evidence.STAGES[:-1] for n in data[s]["features"]]
+    for i, n in enumerate(earlier[:3]):  # measured when introduced, not on the final code
+        (run / "test-evidence.json").write_text(json.dumps(evidence.summarize(data)))
+        assert score(run)["status"] == "scored", i
+        data["CR5"]["outcomes"][n] = "unmeasured"
+    (run / "test-evidence.json").write_text(json.dumps(evidence.summarize(data)))
+    card = score(run)
+    assert card["status"] == "incomplete" and "regression" in card["reason"]
+
+
+def test_evidence_can_be_repaired_for_one_batch(tmp_path, monkeypatch):
+    """The repaired run's saved scorecard stops saying incomplete, so its batch counts as scored."""
+    for combo, n, batch, status in (("x", 1, "a", "incomplete"), ("x", 2, "a", "scored"), ("x", 3, "b", "incomplete")):
+        d = tmp_path / combo / str(n)
+        d.mkdir(parents=True)
+        (d / "card.json").write_text('{"entry_bar": true}')
+        (d / "state.json").write_text(json.dumps({"done": True, "batch": batch}))
+        (d / "scorecard.json").write_text(json.dumps({"status": status}))
+    done = []
+    monkeypatch.setattr(evidence, "collect", lambda d, c: done.append(d.name) or {})
+    monkeypatch.setattr("fg.scoring.score", lambda d: {"status": "scored", "new": True})
+    assert evidence.batch(tmp_path, 1, name="a") == 0 and done == ["1", "2"]
+    cards = [json.loads((tmp_path / "x" / n / "scorecard.json").read_text()) for n in "123"]
+    assert cards == [{"status": "scored", "new": True}, {"status": "scored"}, {"status": "incomplete"}]
+
+
 def test_measured_points_and_invalid_replay(run):
     path = run / "test-evidence.json"
     measured = evidence.summarize(stages())

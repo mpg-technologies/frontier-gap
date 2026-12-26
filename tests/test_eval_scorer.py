@@ -14,12 +14,52 @@ def test_argv_has_no_host_env_and_mounts():
     assert argv[:2] == ["podman", "run"]
     assert "--connection" not in argv
     es = [argv[i + 1] for i, a in enumerate(argv) if a == "-e"]
-    assert es == ["UV_CACHE_DIR=/tmp/uv"]
-    assert "/k/fg:/kit/fg:ro" in argv and "/k/kit:/kit/kit:ro" in argv and "/r:/run:rw" in argv
+    assert es == ["UV_CACHE_DIR=/tmp/uv", "FG_AGENT_UID=1000"]
+    assert "/k/fg:/kit/fg:ro" in argv and "/k/kit:/kit/kit:ro" in argv and "/r:/kit/run:ro" in argv
     assert argv[-6:-1] == [scorer.scorer_image(), "python", "-m", "fg", "test"]
-    assert argv[-1] == "/run/workspace"
+    assert argv[-1] == "/kit/run/workspace"
     with_conn = scorer.podman_argv(["x"], Path("/r"), Path("/k"), "harness")
     assert with_conn[:4] == ["podman", "--connection", "harness", "run"]
+
+
+def test_scorer_installs_the_runs_pinned_packages(tmp_path):
+    assert not any("UV_OVERRIDE" in a for a in scorer.podman_argv(["test"], tmp_path, Path("/k"), None))
+    (tmp_path / "packages.txt").write_text("fastapi==1.0\n")
+    argv = scorer.podman_argv(["test"], tmp_path, Path("/k"), None)
+    assert "UV_OVERRIDE=/pins.txt" in argv and f"{tmp_path}/packages.txt:/pins.txt:ro" in argv
+
+
+def test_only_the_asked_for_result_leaves_the_container(tmp_path):
+    (tmp_path / "tests.json").write_text("old")
+    (tmp_path / "meta.yaml").write_text("mine")
+
+    def runner(argv, **kw):
+        assert argv[-2:] == ["--out", "/kit/out/tests.json"] and argv[-3] == "/kit/run/workspace"
+        out = Path(next(m for m in argv if m.endswith(":/kit/out:rw")).split(":")[0])
+        (out / "tests.json").write_text("new")
+        (out / "meta.yaml").write_text("forged")
+        return subprocess.CompletedProcess(argv, 0)
+    assert scorer.run_fg(["test", "/run/workspace", "--out", "/run/tests.json"], tmp_path, runner=runner) == 0
+    assert {p.name: p.read_text() for p in tmp_path.iterdir()} == {"tests.json": "new", "meta.yaml": "mine"}
+
+
+def test_a_link_in_place_of_a_result_is_refused(tmp_path):
+    (tmp_path / "secret").write_text("s")
+
+    def runner(argv, **kw):
+        out = Path(next(m for m in argv if m.endswith(":/kit/out:rw")).split(":")[0])
+        (out / "tests.json").symlink_to(tmp_path / "secret")
+        return subprocess.CompletedProcess(argv, 0)
+    scorer.run_fg(["test", "/run/workspace", "--out", "/run/tests.json"], tmp_path, runner=runner)
+    assert not (tmp_path / "tests.json").exists()
+
+
+def test_contract_and_pins_agree():
+    import re
+    pins = {ln for ln in (scorer.ROOT / "kit/task/packages.txt").read_text().splitlines() if ln and ln[0] != "#"}
+    assert all(re.fullmatch(r"[a-z0-9-]+==[0-9.]+", p) for p in pins)
+    named = set(re.findall(r"`([a-z]+==[0-9.]+)`", (scorer.ROOT / "kit/task/contract.md").read_text()))
+    assert len(named) == 5 and named <= pins
 
 
 def test_score_runs_with_only_the_scorers_kit_mounts(tmp_path):

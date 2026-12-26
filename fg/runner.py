@@ -15,7 +15,7 @@ from pathlib import Path
 
 import httpx
 
-from fg import PRIVATE, ROOT
+from fg import PRIVATE, ROOT, sandbox
 
 HIDDEN_TESTS = PRIVATE / "hidden_tests"
 VENV = ".fg-venv"
@@ -29,12 +29,15 @@ def free_port() -> int:
 
 # Agent code is untrusted: it gets only these variables from the operator's environment, never keys or tokens.
 PASSTHROUGH = ("HOME", "USER", "LANG", "LC_ALL", "TMPDIR", "TZ", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
-               "http_proxy", "https_proxy", "no_proxy", "SSL_CERT_FILE", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "UV_OFFLINE", "UV_NO_BUILD")
+               "http_proxy", "https_proxy", "no_proxy", "SSL_CERT_FILE", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "UV_OFFLINE", "UV_NO_BUILD",
+               "UV_OVERRIDE")
 
 
 def safe_env(extra: dict | None = None) -> dict:
     env = {k: os.environ[k] for k in PASSTHROUGH if k in os.environ}
     env["PATH"] = os.environ.get("PATH", "/usr/bin:/bin")
+    if sandbox.active():
+        env["HOME"] = sandbox.HOME
     return {**env, **(extra or {})}
 
 
@@ -44,23 +47,37 @@ def app_env(app_dir: Path, port: int, env: dict) -> dict:
                      "PATH": f"{venv / 'bin'}:{os.environ.get('PATH', '/usr/bin:/bin')}"})
 
 
+def _uv(*args: str) -> None:
+    """uv for the app, with its error text kept in the exception."""
+    subprocess.run(["uv", *args], check=True, env=safe_env(), stderr=subprocess.PIPE, text=True,
+                   cwd=sandbox.cwd(), **sandbox.as_agent())
+
+
 def ensure_venv(app_dir: Path) -> Path:
     """Create <app_dir>/.fg-venv with the app's requirements (once)."""
     venv = app_dir / VENV
     py = venv / "bin" / "python"
     if not py.exists():
-        subprocess.run(["uv", "venv", "--quiet", "--python", "3.12", str(venv)], check=True, env=safe_env())
+        _uv("venv", "--quiet", "--python", "3.12", str(venv))
         req = app_dir / "requirements.txt"
         if req.exists():
-            subprocess.run(["uv", "pip", "install", "--quiet", "--python", str(py), "-r", str(req)], check=True,
-                           env=safe_env())
+            _uv("pip", "install", "--quiet", "--python", str(py), "-r", str(req))
     return venv
+
+
+PYPI = ("pypi.org", "files.pythonhosted.org")
+
+
+def _install_fault(e: subprocess.CalledProcessError) -> bool:
+    """Whether an install failed because PyPI could not be reached, not because of what the project asks for."""
+    text = e.stderr or ""
+    return "network was disabled" in text or ("Failed to fetch" in text and any(h in text for h in PYPI))
 
 
 def start_app(app_dir: Path, port: int, env: dict, log_path: Path) -> subprocess.Popen:
     log = open(log_path, "ab")
     return subprocess.Popen(["bash", "run.sh"], cwd=app_dir, env=app_env(app_dir, port, env), stdout=log,
-                            stderr=subprocess.STDOUT, start_new_session=True)
+                            stderr=subprocess.STDOUT, start_new_session=True, **sandbox.as_agent())
 
 
 def stop_app(proc: subprocess.Popen) -> None:
@@ -139,6 +156,7 @@ def staged(app_dir: Path):
     try:
         copy = tmp / "app"
         shutil.copytree(app_dir, copy, symlinks=True, ignore=shutil.ignore_patterns(VENV, ".git", "__pycache__"))
+        sandbox.give(tmp)
         yield copy
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -153,15 +171,18 @@ def run_hidden_tests(app_dir: Path, crs: list[str] | None = None, tests_dir: Pat
 def _run_hidden_tests(app_dir: Path, crs: list[str] | None, tests_dir: Path, timeout_s: int,
                       extra_env: dict | None) -> dict:
     tests_dir, crs = Path(tests_dir).resolve(), crs or []
-    result = {"ok": False, "startup_error": None, "pytest_tail": "", "total": 0, "passed": 0, "by_tag": {}, "failed": [], "failed_tags": {}}
-    tmp = Path(tempfile.mkdtemp(prefix="fg-run-"))
+    result = {"ok": False, "startup_error": None, "pytest_tail": "", "total": 0, "passed": 0, "by_tag": {}, "failed": [], "failed_tags": {},
+              "infrastructure": False}  # True: the scorer failed, not the app
+    tmp = Path(tempfile.mkdtemp(prefix="fg-run-"))  # the scorer's own; the app gets only the open log
+    data_dir = sandbox.scratch("fg-data-")
     log, pidfile, results = tmp / "app.log", tmp / "app.pid", tmp / "results.json"
-    env = {"FG_CRS": ",".join(crs), "FG_DB_PATH": str(tmp / "app.db"), **(extra_env or {})}
+    env = {"FG_CRS": ",".join(crs), "FG_DB_PATH": str(data_dir / "app.db"), **(extra_env or {})}
     port = free_port()
     try:
         ensure_venv(app_dir)
     except subprocess.CalledProcessError as e:
-        result["startup_error"] = f"dependency install failed: {e}"
+        result["startup_error"] = f"dependency install failed: {(e.stderr or str(e))[-1500:]}"
+        result["infrastructure"] = _install_fault(e)
         return result
     proc = start_app(app_dir, port, env, log)
     try:
@@ -179,6 +200,7 @@ def _run_hidden_tests(app_dir: Path, crs: list[str] | None, tests_dir: Path, tim
             result["pytest_tail"] = (run.stdout + run.stderr)[-3000:]
             if run.returncode not in (0, 1):
                 result["startup_error"] = f"hidden pytest exited {run.returncode}"
+                result["infrastructure"] = True
         except subprocess.TimeoutExpired:
             result["startup_error"] = f"hidden tests timed out after {timeout_s}s"
         data = json.loads(results.read_text()) if results.exists() else {}
@@ -189,6 +211,7 @@ def _run_hidden_tests(app_dir: Path, crs: list[str] | None, tests_dir: Path, tim
     _summarise(data, result)
     if result["startup_error"] is None and result["total"] == 0:
         result["startup_error"] = "no hidden tests ran (see pytest_tail)"
+        result["infrastructure"] = True
     result["ok"] = result["startup_error"] is None
     return result
 

@@ -39,3 +39,29 @@ def test_all_faults_have_distinct_triggers():
 @pytest.mark.parametrize("url", ["/rooms/1", "/bookings/1"])
 def test_recovery_probes_ignore_first_instance(url):
     assert not list(plugin.mutations("GET", url, 200, {"id": "1"}, False))
+
+
+@pytest.mark.parametrize("middleware", [False, True])
+def test_faults_reach_apps_with_and_without_http_middleware(monkeypatch, middleware):
+    """HTTP middleware re-streams each response as several body messages; the probe must still see it."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    monkeypatch.setattr(FastAPI, "__call__", FastAPI.__call__)  # restored after the test: the plugin replaces it
+    monkeypatch.setenv("FG_FAULT", "weekly")
+    monkeypatch.setattr(plugin, "_seen", set())
+    monkeypatch.setattr(plugin, "_hits", set())
+    monkeypatch.setattr(plugin, "_apps", [])
+    app = FastAPI()
+    if middleware:
+        @app.middleware("http")
+        async def passthrough(request, call_next):
+            return await call_next(request)
+
+    @app.post("/bookings", status_code=201)
+    def book():
+        return {"id": "1", "repeat": {"freq": "weekly"}}
+
+    plugin.pytest_configure(None)
+    response = TestClient(app).post("/bookings")
+    assert (response.status_code, response.json()) == (201, {"id": "1", "repeat": None})
+    assert plugin._seen == {"weekly"} and plugin._hits == {"weekly"}

@@ -45,11 +45,10 @@ def footprint(repo: Path, rev_from: str, rev_to: str, crs: list[str], run_tests:
     if run_tests:
         with tempfile.TemporaryDirectory(prefix="fg-footprint-") as tmp:
             snapshot = Path(tmp) / "app"
-            _git(repo, "worktree", "add", "--detach", "--quiet", str(snapshot), rev_to)
-            try:
-                hidden = run_hidden_tests(snapshot, crs, tests_dir=tests_dir)
-            finally:
-                _git(repo, "worktree", "remove", "--force", str(snapshot))
+            # A clone, not a worktree: the scorer may only read the run's repository.
+            _git(repo, "clone", "--quiet", "--no-checkout", str(repo), str(snapshot))
+            _git(snapshot, "checkout", "--quiet", "--detach", rev_to)
+            hidden = run_hidden_tests(snapshot, crs, tests_dir=tests_dir)
         out["hidden"] = hidden
         out["base_failed"] = base_failures(hidden)
     return out

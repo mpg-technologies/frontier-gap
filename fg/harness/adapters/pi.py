@@ -67,7 +67,9 @@ class Pi:
 
     def argv(self, s: Session, message: str) -> list[str]:
         resume = ["--session", s.harness_session_id] if s.harness_session_id else []
-        return ["pi", "-p", "--mode", "json", "--provider", s.role.backend, "--model", s.role.model,
+        effort = s.role.reasoning_effort
+        thinking = ["--thinking", "off" if effort == "none" else effort] if effort else []
+        return ["pi", "-p", "--mode", "json", "--provider", s.role.backend, "--model", s.role.model, *thinking,
                 "--session-dir", SESSION_DIR, *resume, message]
 
     def parser(self, prior_cost_usd: float, prices: dict[str, Price], model: str) -> Parser:

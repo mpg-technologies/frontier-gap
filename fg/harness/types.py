@@ -29,6 +29,7 @@ class Session:
     run_id: str
     harness_session_id: str | None = None
     judge: bool = False
+    packages: Path | None = None  # pinned Python package versions pip must keep to
 
 
 @dataclass

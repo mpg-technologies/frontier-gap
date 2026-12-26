@@ -7,13 +7,14 @@ import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterable
 
 import httpx
 
 from fg import PRIVATE, PRIVATE_MISSING, ROOT, has_private
 from fg.eval import scorer
 from fg.eval.config import KitConfig, Role, read_env
+from fg.eval.served import SESSION_FILES, UNCONFIRMED, json_values, served_by
 from fg.harness import images
 from fg.harness.adapters import ADAPTERS
 from fg.harness.containers import backend_proxy_env, build_network
@@ -78,6 +79,89 @@ def _provider_checks(roles: list[Role]) -> list[Check]:
                             f"{provider} does not serve {model}; OpenRouter lists: {', '.join(tags) or 'none'}",
                             None if ok else "pick a listed provider in kit/eval/combos.yaml"))
     return checks
+
+
+OPENROUTER_MODELS = "https://openrouter.ai/api/v1/models"
+
+
+def openrouter_efforts() -> dict[str, list[str]]:
+    """The reasoning levels OpenRouter lists per model; public, no key needed."""
+    r = httpx.get(OPENROUTER_MODELS, timeout=20)
+    r.raise_for_status()
+    return {m["id"]: (m.get("reasoning") or {}).get("supported_efforts") or [] for m in r.json().get("data") or []}
+
+
+def _effort_checks(roles: list[Role]) -> list[Check]:
+    """A set reasoning_effort must be a level the model has: OpenRouter accepts others and quietly runs a different one."""
+    wanted = sorted({(r.model, r.reasoning_effort) for r in roles if r.backend == "openrouter" and r.reasoning_effort})
+    if not wanted:
+        return []
+    try:
+        listed = openrouter_efforts()
+    except (OSError, httpx.HTTPError, ValueError) as e:
+        return [Check("effort", False, f"could not read OpenRouter's model list: {e}"[:300],
+                      "check network access to openrouter.ai")]
+    checks = []
+    for model, effort in wanted:
+        levels = listed.get(model) or []
+        ok = effort in levels
+        checks.append(Check(f"effort:{model}@{effort}", ok, f"{model} supports {effort}" if ok else
+                            f"{model} does not list {effort}; OpenRouter lists: {', '.join(levels) or 'none'}",
+                            None if ok else "pick a listed reasoning_effort in kit/eval/combos.yaml"))
+    return checks
+
+
+OPENROUTER_CREDITS = "https://openrouter.ai/api/v1/credits"
+RUN_CREDIT_USD = 0.50  # set aside per run for the tested model; the dearest open-model run so far cost $0.42
+
+
+def openrouter_balance(key: str) -> float:
+    r = httpx.get(OPENROUTER_CREDITS, headers={"Authorization": f"Bearer {key}"}, timeout=20)
+    r.raise_for_status()
+    data = r.json()["data"]
+    return float(data["total_credits"]) - float(data["total_usage"])
+
+
+def _credit_check(key: str, runs: int, builders: Iterable[Role]) -> Check:
+    """Enough OpenRouter credit for the runs. A model on another backend spends none, but the simulated user and
+    reviewer still go through OpenRouter, which must not be empty. Keys of your own at a provider (BYOK) bill there: --deep tests those."""
+    need = RUN_CREDIT_USD * runs if any(r.backend == "openrouter" for r in builders) else 0
+    try:
+        left = openrouter_balance(key)
+    except Exception as e:  # an httpx error can quote the request: give its type only
+        return Check("credit", False, f"could not read the OpenRouter balance ({type(e).__name__})",
+                     "check network access to openrouter.ai and that the key may read credits")
+    ok = left >= need and left > 0
+    return Check("credit", ok, f"${left:.2f} left; {runs} run(s) need about ${need:.2f}",
+                 None if ok else "add credit at openrouter.ai/settings/credits or run fewer")
+
+
+LOOKUP_TRIES, LOOKUP_WAIT_S = 4, 15.0  # OpenRouter can take a minute or more to record who served a request
+EFFORT_KEYS = {"pi": "thinkingLevel", "codex": "effort", "claude-code": "effort"}
+
+
+def _route_problem(role: Role, home: Path, key: str) -> str | None:
+    """What the finished round shows went wrong with the provider pin or the reasoning level, or None."""
+    for attempt in range(LOOKUP_TRIES):
+        if attempt:
+            time.sleep(LOOKUP_WAIT_S)
+        served, mismatch = served_by({"round": (role, home)}, key)
+        if served["round"] != UNCONFIRMED:
+            break
+    if mismatch:
+        return f"served by {', '.join(served['round'])}, not {role.provider}"
+    if role.backend == "openrouter" and role.provider and served["round"] == UNCONFIRMED:
+        return "OpenRouter has no record of which provider served it"
+    if role.reasoning_effort:
+        folder = SESSION_FILES[role.harness][0]
+        sent = {v for p in (home / folder).rglob("*.jsonl") for line in p.read_text(errors="replace").splitlines()
+                for v in json_values(line, EFFORT_KEYS[role.harness]) if isinstance(v, str)}
+        want = "off" if role.harness == "pi" and role.reasoning_effort == "none" else role.reasoning_effort
+        if sent and sent != {want}:
+            return f"ran at reasoning level {', '.join(sorted(sent))}, not {want}"
+        if not sent and role.harness != "claude-code":  # Claude Code does not always record it
+            return "the session does not record its reasoning level"
+    return None
 
 
 def _backend_checks(cfg: KitConfig, combo: str | None, env: dict[str, str]) -> list[Check]:
@@ -176,7 +260,7 @@ def _prune(doctor_dir: Path, keep: int = DEEP_KEEP) -> None:
         pass
 
 
-def _deep_checks(cfg: KitConfig, combos: dict[str, Role], containers, runs_dir: Path, now) -> list[Check]:
+def _deep_checks(cfg: KitConfig, combos: dict[str, Role], containers, runs_dir: Path, now, key: str) -> list[Check]:
     """One real round per combo (its builder role) and per fixed role, each in its own session."""
     t = now()
     stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(t)) + f"-{int(t % 1 * 1_000_000):06d}"
@@ -208,6 +292,10 @@ def _deep_checks(cfg: KitConfig, combos: dict[str, Role], containers, runs_dir: 
             detail = f"{role.harness} {role.model}: {res.status}, cost ${res.session_cost_usd:.4f}"
             if not ok:
                 detail += f"; {res.error or 'empty answer'}"[:300]
+            else:
+                problem = _route_problem(role, s.home, key)
+                if problem:
+                    ok, detail = False, f"{detail}; {problem}"
             checks.append(Check(label, ok, detail, None if ok else "check the model, provider pin and harness version"))
     except Exception as e:
         checks.append(Check("deep", False, f"could not start the proxies: {type(e).__name__}: {e}"[:300],
@@ -239,10 +327,16 @@ def _cleanup_check(containers, confirm) -> Check:
         return Check("cleanup", False, f"{type(e).__name__}: {e}"[:300], "check the podman check above")
 
 
+def free_checks(cfg: KitConfig, combo: str, env: dict[str, str], runs: int) -> list[Check]:
+    """What can be checked at no cost before `fg run` starts paying: provider pins, reasoning levels and credit."""
+    roles = [cfg.combos[combo], *cfg.roles.values()]
+    return [*_provider_checks(roles), *_effort_checks(roles), _credit_check(env["OPENROUTER_API_KEY"], runs, [cfg.combos[combo]])]
+
+
 def doctor(cfg: KitConfig, containers_factory: Callable[[], object], deep: bool = False, cleanup: bool = False,
            confirm: Callable[[str], str] = input, env_file: Path = ROOT / ".env", runner=subprocess.run,
            now: Callable[[], float] = time.time, runs_dir: Path = ROOT / "runs",
-           combo: str | None = None) -> list[Check]:
+           combo: str | None = None, runs: int = 1) -> list[Check]:
     env = read_env(env_file)
     first = _env_check(env, env_file)
     if not first.ok:
@@ -260,6 +354,8 @@ def doctor(cfg: KitConfig, containers_factory: Callable[[], object], deep: bool 
         checks.append(Check(f"harness:{key}", ok, f"{role.harness} {'has an adapter' if ok else 'is unknown'}",
                             None if ok else harness_fix(role.harness)))
     checks.extend(_provider_checks([*combos.values(), *cfg.roles.values()]))
+    checks.extend(_effort_checks([*combos.values(), *cfg.roles.values()]))
+    checks.append(_credit_check(env["OPENROUTER_API_KEY"], runs, combos.values()))
     backend_checks = _backend_checks(cfg, combo, env)
     checks.extend(backend_checks)
     ready = pod.ok and all(c.ok for c in [*image_checks, *backend_checks])
@@ -267,8 +363,9 @@ def doctor(cfg: KitConfig, containers_factory: Callable[[], object], deep: bool 
     key = _key_check(containers_factory()) if ready else Check("key", False, "not tested", needs)
     checks.append(key)
     if deep:
-        checks.extend(_deep_checks(cfg, combos, containers_factory(), runs_dir, now) if key.ok
-                      else [Check("deep", False, "not run", "the key check must pass first")])
+        checks.extend(_deep_checks(cfg, combos, containers_factory(), runs_dir, now,
+                                   env["OPENROUTER_API_KEY"]) if key.ok and all(c.ok for c in checks)
+                      else [Check("deep", False, "not run", "the checks above must pass first")])
     if cleanup:
         checks.append(_cleanup_check(containers_factory(), confirm) if pod.ok
                       else Check("cleanup", False, "not run", "the podman check must pass first"))

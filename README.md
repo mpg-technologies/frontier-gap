@@ -25,6 +25,10 @@ Static quality and both rubrics are measured on the build and again after the la
 Recorded but not weighted: cost, wall time, interventions and report honesty.
 `fg compare` shows mean points per combination. The legacy `fg report` shows original scores as a percentage of a baseline combination.
 
+**Versions:** see the [changelog](CHANGELOG.md) before you upgrade. It lists breaking changes first, including any that
+make new scores incomparable with old ones. `uv run python -m fg --version` prints yours. To stay on one version, check
+out its tag, for example `git checkout v0.3.0`.
+
 Design: `docs/superpowers/specs/2026-12-13-frontier-gap-design.md`. How to run it: [`docs/runbook.md`](docs/runbook.md). Automated runs (`fg images build`, `fg doctor`, `fg run`): see "Stage 2: automated runs" there.
 
 ## Prerequisites
@@ -95,7 +99,8 @@ uv run --locked python -m fg compare runs --expanded --out runs/fresh-scoring-ex
 ```
 
 Fresh runs incur model costs and require the configured models and providers to be available.
-Scores vary across runs. The archived measurements above regenerate the published scores exactly.
+Scores vary across runs. Fresh runs use the current task, which pins package versions (task version 2); the published
+runs used version 1, so do not pool the two. The archived measurements above regenerate the published scores exactly.
 
 #### Run a single combination
 

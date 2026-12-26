@@ -1,0 +1,3 @@
+own_tests_fail: >-
+  Published with zero for mutation, kept so the published numbers still reproduce. The project was not archived, so
+  whether its tests or the scorer were at fault can no longer be checked. The true score is up to 4 points higher.

@@ -36,7 +36,7 @@ class SimuserFailed(Exception):
 @dataclass
 class LoopState:
     session: str
-    started_at: float
+    started_at: float  # wall clock, for the record
     next_message: str | None  # sent by the next round; None once the session has an outcome
     harness_session_id: str | None = None
     rounds: int = 0
@@ -51,6 +51,7 @@ class LoopState:
     # a finished round not yet judged (final_text, status, error; scrubbed): saved before the simulated user is
     # asked, so a resume judges it instead of sending the same message again
     pending: dict | None = None
+    worked_s: float = 0.0  # time spent in rounds: what the time budget counts, so a pause costs nothing
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -99,7 +100,6 @@ def drive(harness, s: Session, state: LoopState, policy: Policy, budget: Budget,
         state.harness_session_id = s.harness_session_id = sid
         save(state)  # a kill mid-round can still resume the harness session
 
-    deadline = None if budget.max_minutes is None else state.started_at + budget.max_minutes * 60
     while True:
         if state.pending is not None:  # resumed between a finished round and its judgement
             p = state.pending
@@ -117,8 +117,16 @@ def drive(harness, s: Session, state: LoopState, policy: Policy, budget: Budget,
             state.next_message = None
             save(state)
             return "stalled"
-        r = harness.round(s, state.next_message,
-                          RoundBudget(deadline, budget.max_cost_usd, prior_cost_usd=state.cost_usd), on_session_id)
+        began = harness.now()
+        deadline = None if budget.max_minutes is None else began + budget.max_minutes * 60 - state.worked_s
+        try:
+            r = harness.round(s, state.next_message,
+                              RoundBudget(deadline, budget.max_cost_usd, prior_cost_usd=state.cost_usd), on_session_id)
+        except BaseException:  # interrupted: its files stay, so its time counts
+            state.worked_s += harness.now() - began
+            save(state)
+            raise
+        state.worked_s += harness.now() - began
         state.rounds += 1
         state.cost_usd = r.session_cost_usd
         if r.harness_session_id:

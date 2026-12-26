@@ -1,0 +1,139 @@
+"""Data loss injected at the database: only a restart may count, and only for the data the tests stored."""
+import importlib.util
+import sys
+from pathlib import Path
+
+import pytest
+
+PROBE = Path(__file__).parents[1] / "effectiveness"
+
+STORE = """
+import os, sqlite3
+class Store:
+    def __init__(self):
+        self.c = sqlite3.connect(os.environ["DB"], check_same_thread=False)
+        for table in ("rooms", "bookings"):
+            self.c.execute(f"CREATE TABLE IF NOT EXISTS {table} (id TEXT)")
+        self.c.commit()
+    def add(self, table, i):
+        self.c.execute(f"INSERT INTO {table} VALUES (?)", (i,))
+        self.c.commit()
+    def get(self, table, i):
+        return self.c.execute(f"SELECT id FROM {table} WHERE id = ?", (i,)).fetchone()
+"""
+# {where}: how the app gets its store. {kind}: "async def" handlers run on the event loop, "def" ones in a thread.
+APP = """
+from fastapi import FastAPI, HTTPException
+from store import Store
+def create_app():
+    app = FastAPI()
+    {setup}
+    @app.post("/things/{{i}}")
+    {kind} add(i: str):
+        {where}.add("rooms", i)
+        return {{"id": i}}
+    @app.get("/things/{{i}}")
+    {kind} get(i: str):
+        if not {where}.get("rooms", i):
+            raise HTTPException(404)
+        return {{"id": i}}
+    return app
+"""
+TESTS = """
+import pytest
+from fastapi.testclient import TestClient
+from app import create_app
+from store import Store
+@pytest.fixture(autouse=True)
+def db(tmp_path, monkeypatch):
+    monkeypatch.setenv("DB", str(tmp_path / "t.db"))
+@pytest.mark.parametrize("n", range(3))
+def test_unit(n):
+    assert n >= 0
+def test_api():
+    c = TestClient(create_app())
+    c.post("/things/a")
+    assert c.get("/things/a").status_code == 200
+"""
+RESTART_API = """
+def test_restart():
+    TestClient(create_app()).post("/things/a")
+    assert TestClient(create_app()).get("/things/a").status_code == 200
+"""
+RESTART_STORE = """
+def test_store_restart():
+    Store().add("rooms", "a")
+    assert Store().get("rooms", "a")
+"""
+
+
+@pytest.fixture
+def outcome(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(PROBE))
+    spec = importlib.util.spec_from_file_location("storage_worker", PROBE / "worker.py")
+    worker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(worker)
+    app = tmp_path / "app"
+    (app / "tests").mkdir(parents=True)
+    (app / "conftest.py").write_text("")  # puts the project root on the import path
+    (app / "store.py").write_text(STORE)
+    monkeypatch.setattr(worker, "SNAPSHOT", str(app))
+    monkeypatch.setattr(worker, "PROBE", str(PROBE))
+
+    def measure(tests, setup="pass", where="Store()", kind="async def", fault="lost_rooms"):
+        (app / "app.py").write_text(APP.format(setup=setup, where=where, kind=kind))
+        (app / "tests/test_it.py").write_text(TESTS + tests)
+        py = Path(sys.executable)
+        clean = worker.run(py, "control")
+        assert clean["calls"] >= 4 and not clean["errors"]
+        return worker.storage_outcome(py, fault, clean)
+    return measure
+
+
+AT_START = {"setup": "store = Store()", "where": "store"}
+
+
+def test_reopening_for_every_request_is_not_a_restart(outcome):
+    assert outcome("") == "unexercised"
+
+
+def test_a_store_per_request_in_worker_threads_earns_nothing(outcome):
+    """Handlers in threads do not show which app they serve, so nothing can be concluded."""
+    assert outcome("", kind="def") == "unmeasured"
+
+
+def test_a_store_opened_at_startup_and_per_request_is_one_life(outcome):
+    assert outcome("", setup="Store()") == "unexercised"
+
+
+@pytest.mark.parametrize("app", [{}, AT_START, {"setup": "Store()"}])
+def test_restarting_the_app_is_caught(outcome, app):
+    assert outcome(RESTART_API, **app) == "caught"
+
+
+def test_restarting_only_the_store_is_caught(outcome):
+    assert outcome(RESTART_STORE, **AT_START) == "caught"
+
+
+def test_a_restart_that_never_stored_bookings_is_a_gap(outcome):
+    assert outcome(RESTART_STORE, **AT_START, fault="lost_bookings") == "unexercised"
+
+
+def test_a_counter_table_does_not_hide_the_gap(outcome):
+    extra = RESTART_STORE + """
+    s = Store()
+    s.c.execute("CREATE TABLE meta (next_id TEXT)")
+    s.add("meta", "2")
+    Store()
+"""
+    assert outcome(extra, **AT_START, fault="lost_bookings") == "unexercised"
+
+
+def test_saved_data_in_an_unknown_table_is_not_a_gap(outcome):
+    extra = RESTART_STORE + """
+    s = Store()
+    s.c.execute("CREATE TABLE documents (body TEXT)")
+    s.add("documents", "a booking, perhaps")
+    Store()
+"""
+    assert outcome(extra, **AT_START, fault="lost_bookings") == "unmeasured"

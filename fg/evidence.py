@@ -7,21 +7,32 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from fg import PRIVATE
-from fg.eval.scorer import _podman
+from fg.eval.scorer import ISOLATED, _podman
 from fg.eval.steps import _export
-from fg.harness.images import EVIDENCE_IMAGE
-from fg.run_artifacts import ACCEPTANCE_REPLAY, STAGE_EVIDENCE, TEST_EVIDENCE, saved_artifact
+from fg.harness.images import image_tag
+from fg.packages import package_args
+from fg.run_artifacts import package_pins, ACCEPTANCE_REPLAY, SCORECARD, STAGE_EVIDENCE, TEST_EVIDENCE, saved_artifact
 from fg.score import CRS
 
 PROBE = PRIVATE / "effectiveness"
-IMAGE = EVIDENCE_IMAGE
 STAGES = ["agent-build", *CRS]
 
 
+OUTCOMES = ("caught", "survived", "unexercised", "baseline_failed", "unmeasured")
+
+
 def rate(results, names):
-    if not names or any(results[n] not in ("caught", "survived", "unexercised", "baseline_failed") for n in names):
+    """Percentage of faults caught among those the probe could measure; None if it could measure none."""
+    if not names or any(results[n] not in OUTCOMES for n in names):
         raise ValueError("invalid evidence")
-    return 100 * sum(results[n] == "caught" for n in names) / len(names)
+    measured = [n for n in names if results[n] != "unmeasured"]
+    return 100 * sum(results[n] == "caught" for n in measured) / len(measured) if measured else None
+
+
+def unmeasured(stages):
+    """Faults the probe could not measure, by the stage that introduced them."""
+    return sorted(n for stage in STAGES for n in stages[stage]["features"]
+                  if stages[stage]["outcomes"][n] == "unmeasured")
 
 
 def summarize(stages):
@@ -67,7 +78,7 @@ def measure(root, stage, image, digest, connection=None):
         _export(ws, ref, Path(tmp))
         cmd = [*_podman(connection), "run", "--rm", "--network", "none", "--memory", "2g", "--cpus", "2",
                "-v", f"{Path(tmp).resolve()}:/snapshot:ro", "-v", f"{PROBE}:/probe:ro",
-               image, "python", "/probe/worker.py", stage]
+               *package_args(Path(tmp), image, connection, package_pins(root)), image, "python", "/probe/worker.py", stage]
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=2400)
         if proc.returncode:
             raise RuntimeError(f"{root}/{stage}: {proc.stderr[-1200:]}")
@@ -79,8 +90,13 @@ def measure(root, stage, image, digest, connection=None):
     return row
 
 
+def _image_id(connection):
+    return subprocess.check_output([*_podman(connection), "image", "inspect", "--format", "{{.Id}}", image_tag("evidence")],
+                                   text=True).strip()
+
+
 def collect(root, connection=None):
-    image = subprocess.check_output([*_podman(connection), "image", "inspect", "--format", "{{.Id}}", IMAGE], text=True).strip()
+    image = _image_id(connection)
     digest = hashlib.sha256(b"".join(p.read_bytes() for p in sorted(PROBE.glob("*.py")))).hexdigest()
     data = summarize({s: measure(root, s, image, digest, connection) for s in STAGES})
     path = root / TEST_EVIDENCE
@@ -89,15 +105,33 @@ def collect(root, connection=None):
     return data
 
 
-def batch(root, jobs, acceptance=False, connection=None):
+def _refresh(run_dir):
+    """Replace a saved scorecard that says incomplete, now that its evidence is there."""
+    from fg import scoring
+    path = saved_artifact(run_dir, SCORECARD)
+    if path.is_file() and json.loads(path.read_text()).get("status") == "incomplete":
+        card = json.dumps(scoring.score(run_dir), indent=2)
+        (run_dir / SCORECARD).with_suffix(".tmp").write_text(card)
+        (run_dir / SCORECARD).with_suffix(".tmp").replace(run_dir / SCORECARD)
+
+
+def batch(root, jobs, acceptance=False, connection=None, name=None):
     roots = [root] if (root / "workspace").is_dir() else [
         p.parent for p in sorted(root.glob("*/*/card.json")) if json.loads(p.read_text())["entry_bar"]]
+    if name is not None:
+        from fg.batches import batch_of
+        roots = [d for d in roots if batch_of(d) == name]
+        if not roots:
+            print(f"no runs of batch {name} passed the entry bar, so there is nothing to measure")
+            return 0
     if not roots:
         raise ValueError("no eligible runs")
 
     def attempt(d):
         try:
             data = replay(d, connection) if acceptance else collect(d, connection)
+            if not acceptance:
+                _refresh(d)
             print(d, {k: v for k, v in data.items() if k != "stages"}, flush=True)
             return True
         except Exception as exc:
@@ -112,19 +146,22 @@ def replay(root, connection=None):
     """Keep remeasured acceptance results separate from the original footprints."""
     ws = root / "workspace"
     digest = hashlib.sha256(b"".join(p.read_bytes() for p in sorted((PRIVATE / "hidden_tests").glob("*.py")))).hexdigest()
+    image = _image_id(connection)
     for i, cr in enumerate(CRS, 1):
         ref = subprocess.check_output(["git", "rev-parse", f"refs/tags/{cr}^{{commit}}"], cwd=ws, text=True).strip()
         name = f"{cr}.json"
         existing = saved_artifact(root, ACCEPTANCE_REPLAY, name)
-        identity = {"commit": ref, "suite": digest}
+        identity = {"commit": ref, "suite": digest, "image": image}
         if existing.exists() and json.loads(existing.read_text()).get("identity") == identity:
             continue
         with tempfile.TemporaryDirectory(dir=root) as tmp:
             _export(ws, ref, Path(tmp))
             cmd = [*_podman(connection), "run", "--rm", "--network", "none", "--memory", "2g", "--cpus", "2",
-                   "-v", f"{Path(tmp).resolve()}:/snapshot:ro", "-v", f"{Path(__file__).parent.resolve()}:/kit/fg:ro",
-                   "-v", f"{PRIVATE}/hidden_tests:/hidden:ro", IMAGE, "python", "-m", "fg", "test",
-                   "/snapshot", "--tests", "/hidden", "--crs", ",".join(CRS[:i])]
+                   *ISOLATED, "-v", f"{Path(tmp).resolve()}:/snapshot:ro",
+                   "-v", f"{Path(__file__).parent.resolve()}:/kit/fg:ro",
+                   "-v", f"{PRIVATE}/hidden_tests:/kit/hidden:ro", *package_args(Path(tmp), image, connection, package_pins(root)),
+                   image, "python", "-m", "fg", "test",
+                   "/snapshot", "--tests", "/kit/hidden", "--crs", ",".join(CRS[:i])]
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=720)
             if proc.returncode:
                 raise RuntimeError(f"{root}/{cr}: {proc.stderr[-900:]} {proc.stdout[:350]}")

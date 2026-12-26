@@ -38,6 +38,7 @@ def test_failing_own_tests(tmp_path):
     (app / "tests" / "test_bad.py").write_text("def test_bad():\n    assert False\n")
     r = mutation(app)
     assert r["score"] is None and "fail before mutation" in r["reason"]
+    assert any("test_bad" in line for line in r["failed_tests"])
 
 
 def test_each_candidate_mutates_its_own_line():
@@ -54,3 +55,9 @@ def test_mutation_runs_from_a_private_copy(tmp_path):
     before = sorted(p.relative_to(app) for p in app.rglob("*"))
     assert mutation(app)["total"] == 5
     assert sorted(p.relative_to(app) for p in app.rglob("*")) == before  # venv built outside the app dir
+
+
+def test_mutants_never_reuse_bytecode():
+    """Same size and same second as the previous mutant: Python would run the previous mutant's cached bytecode."""
+    from fg.mutation import _test_env
+    assert _test_env()["PYTHONDONTWRITEBYTECODE"] == "1"

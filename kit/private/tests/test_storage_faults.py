@@ -87,6 +87,7 @@ def outcome(tmp_path, monkeypatch):
         clean = worker.run(py, "control")
         assert clean["calls"] >= 4 and not clean["errors"]
         return worker.storage_outcome(py, fault, clean)
+    measure.worker = worker
     return measure
 
 
@@ -137,3 +138,39 @@ def test_saved_data_in_an_unknown_table_is_not_a_gap(outcome):
     Store()
 """
     assert outcome(extra, **AT_START, fault="lost_bookings") == "unmeasured"
+
+
+SETUP_ONLY = """
+@pytest.fixture
+def restarted(db):
+    Store().add("rooms", "a")
+    assert Store().get("rooms", "a")
+def test_after_restart(restarted):
+    pass
+"""
+
+
+def test_a_failure_in_setup_alone_is_not_a_catch(outcome):
+    assert outcome(SETUP_ONLY, **AT_START) == "survived"
+
+
+def test_a_real_check_still_counts_beside_a_failing_setup(outcome):
+    assert outcome(SETUP_ONLY + RESTART_STORE, **AT_START) == "caught"
+
+
+@pytest.mark.parametrize("where", ["tests/test_it.py", "conftest.py"])
+def test_tests_that_cannot_load_are_reported_as_broken(outcome, tmp_path, where):
+    worker = outcome.worker
+    outcome(RESTART_STORE, **AT_START)
+    (tmp_path / "app" / where).write_text("import nothing_like_this\n")
+    clean = worker.run(Path(sys.executable), "control")
+    assert clean["calls"] == 0 and "nothing_like_this" in clean["broken"]
+    with pytest.raises(RuntimeError):
+        worker.run(Path(sys.executable), "capacity")
+
+
+def test_a_scorer_fault_still_stops_the_measurement(outcome, tmp_path):
+    outcome(RESTART_STORE, **AT_START)
+    (tmp_path / "app/pytest.ini").write_text("[pytest]\naddopts = --no-such-option\n")
+    with pytest.raises(RuntimeError):
+        outcome.worker.run(Path(sys.executable), "control")

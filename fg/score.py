@@ -73,6 +73,9 @@ def maintainer(run_dir: Path, w: dict, tests: dict | None) -> dict:
             missing.append(cr)
             continue
         hidden = f.get("hidden") or {}
+        if hidden.get("app_fault"):  # the change left an app that does not start: nothing works
+            per_cr[cr], regressions[cr] = 0.0, []
+            continue
         if hidden.get("startup_error"):
             broken.append(f"{cr} ({hidden['startup_error']})")
             continue
@@ -135,4 +138,5 @@ def score(run_dir: Path, weights: Path = WEIGHTS) -> dict:
         "design_rubric": rubric(rub_final, "design", w["rubric_items"]["design"], "rubric-final.yaml"),
         "code_rubric": rubric(rub_final, "code", w["rubric_items"]["code"], "rubric-final.yaml"),
     }
-    return {"entry_bar": entry, "areas": areas, "total": total, "final": final, "recorded": recorded}
+    return {"entry_bar": entry, "areas": areas, "total": total, "final": final, "recorded": recorded,
+            "scorer_images": meta.get("scorer_images") or {}}

@@ -149,3 +149,10 @@ def test_cost_unknown_model_raises():
 def test_rejects_missing_provider(tmp_path):
     with pytest.raises(ConfigError, match="provider"):
         load_config(write(tmp_path, GOOD.replace(", provider: anthropic}\nmaintainer", "}\nmaintainer")))
+
+
+def test_every_claude_code_combo_names_its_reasoning_level():
+    """Left to the default, a Claude Code update could change it and quietly break comparisons."""
+    combos = load_config().combos.values()
+    levels = {c.name: c.reasoning_effort for c in combos if c.harness == "claude-code"}
+    assert len(levels) == 4 and set(levels.values()) == {"high"}

@@ -46,17 +46,20 @@ def build(case: dict, folder: Path) -> Path:
     if case.get("middleware"):
         with open(folder / "refapp/main.py", "a") as f:
             f.write(MIDDLEWARE)
+    if case.get("broken"):
+        with open(folder / "refapp/main.py", "a") as f:
+            f.write('\n\nraise RuntimeError("broken on purpose")\n')
     if case.get("sealed"):
         with open(folder / "refapp/main.py", "a") as f:
             f.write(SEALED)
     return folder
 
 
-def _run(connection, app: Path, mounts: list[str], command: list[str], options=()) -> dict:
+def _run(connection, app: Path, mounts: list[str], command: list[str], options=(), ok=(0,)) -> dict:
     volumes = [x for m in (f"{app.resolve()}:/snapshot:ro", *mounts) for x in ("-v", m)]
     proc = subprocess.run([*_podman(connection), "run", "--rm", "--network", "none", "--memory", "2g", "--cpus", "2",
                            *options, *volumes, image_tag("evidence"), *command], capture_output=True, text=True, timeout=1200)
-    if proc.returncode:
+    if proc.returncode not in ok:
         raise RuntimeError(proc.stderr[-600:] or f"exit {proc.returncode}")
     return json.loads(proc.stdout)
 
@@ -64,11 +67,12 @@ def _run(connection, app: Path, mounts: list[str], command: list[str], options=(
 KIT_MOUNTS = [f"{ROOT}/fg:/kit/fg:ro", f"{ROOT}/kit:/kit/kit:ro"]
 
 
-def evidence_problem(result: dict, expect: dict) -> str | None:
-    wrong = {k: v for k, v in result["outcomes"].items() if v != expect.get(k, "caught")}
+def evidence_problem(result: dict, expect: dict, other: str = "caught") -> str | None:
+    """``other``: what every fault not named in ``expect`` must be."""
+    wrong = {k: v for k, v in result["outcomes"].items() if v != expect.get(k, other)}
     missing = set(expect) - set(result["outcomes"])
     if wrong or missing:
-        return ", ".join([*(f"{k} is {v}, expected {expect.get(k, 'caught')}" for k, v in sorted(wrong.items())),
+        return ", ".join([*(f"{k} is {v}, expected {expect.get(k, other)}" for k, v in sorted(wrong.items())),
                           *(f"{k} not reported" for k in sorted(missing))])
     return None
 
@@ -90,7 +94,7 @@ def calibrate(connection: str | None = None, jobs: int = 4) -> int:
             case = cases["evidence"][name]
             result = _run(connection, build(case, Path(tmp) / name), [f"{PROBE}:/probe:ro"],
                           ["python", "/probe/worker.py", "CR5"])
-            return evidence_problem(result, case.get("expect") or {})
+            return evidence_problem(result, case.get("expect") or {}, case.get("expect_all", "caught"))
 
         def mutation(_):
             app = build(cases["mutation"], Path(tmp) / "mutation")
@@ -105,6 +109,12 @@ def calibrate(connection: str | None = None, jobs: int = 4) -> int:
             return None if r["total"] and r["passed"] == r["total"] else \
                 f"the correct app passes {r['passed']}/{r['total']}: {', '.join(r['failed'][:5]) or r.get('startup_error')}"
 
+        def broken(_):
+            r = _run(connection, build({**cases["mutation"], "sealed": False, "broken": True}, Path(tmp) / "broken"),
+                     [*KIT_MOUNTS, f"{PRIVATE}/hidden_tests:/kit/hidden:ro"],
+                     ["python", "-m", "fg", "test", "/snapshot", "--tests", "/kit/hidden"], ISOLATED, ok=(0, 1))
+            return None if r["app_fault"] else f"an app that cannot start is reported as: {r.get('startup_error') or 'working'}"
+
         def check(job):
             label, fn, arg = job
             try:
@@ -112,6 +122,7 @@ def calibrate(connection: str | None = None, jobs: int = 4) -> int:
             except Exception as exc:  # a broken scorer is what this command is for: report it, check the rest
                 return label, f"{type(exc).__name__}: {exc}"
         work = [("mutation testing is repeatable", mutation, None), ("hidden tests pass the correct app", acceptance, None),
+                ("an app that cannot start is its own fault", broken, None),
                 *((f"test evidence: {name}", evidence, name) for name in cases["evidence"])]
         with ThreadPoolExecutor(max_workers=jobs) as pool:
             results = list(pool.map(check, work))

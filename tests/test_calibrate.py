@@ -24,12 +24,12 @@ def test_problems_are_reported():
 
 def test_calibrate_works_before_any_run(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(calibrate, "ROOT", tmp_path)  # a fresh clone: no runs/ folder
-    monkeypatch.setattr(calibrate, "_run", lambda *a: (_ for _ in ()).throw(RuntimeError("image is broken")))
+    monkeypatch.setattr(calibrate, "_run", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("image is broken")))
     assert calibrate.calibrate() == 1 and "image is broken" in capsys.readouterr().out
 
 
 def test_a_failed_check_fails_the_command(monkeypatch, capsys):
-    monkeypatch.setattr(calibrate, "_run", lambda *a: (_ for _ in ()).throw(RuntimeError("image is broken")))
+    monkeypatch.setattr(calibrate, "_run", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("image is broken")))
     monkeypatch.setattr(calibrate, "ROOT", calibrate.ROOT)
     assert calibrate.calibrate() == 1
     assert "image is broken" in capsys.readouterr().out

@@ -21,6 +21,7 @@ from fg import ROOT
 from fg.eval.scorer import _network_args, _podman
 from fg.harness import images
 from fg.harness.containers import DEFAULT_NETWORK
+from fg.runner import unsatisfiable
 
 STORE = ROOT / "runs" / ".packages"
 MOUNT = "/packages"
@@ -38,6 +39,10 @@ _guard = threading.Lock()
 
 class PackagesUnavailable(RuntimeError):
     """The project's packages could not be downloaded: nothing was measured."""
+
+
+class RequirementsUnsatisfiable(PackagesUnavailable):
+    """PyPI answered, and nothing it has meets the project's requirements: the project's own fault."""
 
 
 def _requirement_files(app: Path) -> dict[str, bytes]:
@@ -119,7 +124,8 @@ def _prepare(files, image, connection, saved, pinned):
                 proc = _install(connection, image, files, *pinned, *_network_args(network), "-e", "UV_OFFLINE=0",
                                 "-e", f"UV_CACHE_DIR={MOUNT}", "-v", f"{tmp.resolve()}:{MOUNT}")
             if proc.returncode:
-                raise PackagesUnavailable(f"could not download the project's packages: {proc.stderr[-600:]}")
+                kind = RequirementsUnsatisfiable if unsatisfiable(proc.stderr) else PackagesUnavailable
+                raise kind(f"could not download the project's packages: {proc.stderr[-600:]}")
         tmp.replace(saved)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

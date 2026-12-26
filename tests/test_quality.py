@@ -69,3 +69,22 @@ def test_protocol_with_two_structural_implementations_is_fine():
     assert single_use_abstractions(code) == 0
     code["b.py"] = "class Mem:\n    def get(self): ...\n    def put(self): ...\n"
     assert single_use_abstractions(code) == 1
+
+
+def test_code_that_does_not_parse_gets_the_worst_type_score_not_none(tmp_path, monkeypatch):
+    """Left unmeasured, a run that ends with a syntax error would drop out of the comparison."""
+    from fg import quality as q
+    (tmp_path / "bad.py").write_text("def f(:\n    pass\n")
+
+    def broken(uvx, tool, cwd, ok_codes=(0,)):
+        if tool[0].startswith("mypy"):
+            raise RuntimeError("mypy exited 2: bad.py:1: error: invalid syntax  [syntax]")
+        return "[]" if tool[0].startswith("ruff") else ""
+    monkeypatch.setattr(q, "_run", broken)
+    r = q.quality(tmp_path, uvx="uvx")
+    assert r["mypy_errors"] == r["loc"] == 2 and "mypy_errors" not in r["reasons"]
+
+    def unreachable(uvx, tool, cwd, ok_codes=(0,)):
+        raise RuntimeError("mypy exited 2: Failed to fetch https://pypi.org/simple/mypy/")
+    monkeypatch.setattr(q, "_run", unreachable)
+    assert q.quality(tmp_path, uvx="uvx")["mypy_errors"] is None  # the tool failed, whatever the code is like

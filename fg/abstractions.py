@@ -4,6 +4,8 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass, field
 
+from fg.source import parse
+
 
 @dataclass
 class ClassInfo:
@@ -32,9 +34,7 @@ def _name(node: ast.expr) -> str:
 def classes(code: dict[str, str]) -> list[ClassInfo]:
     found = []
     for text in code.values():
-        try:
-            tree = ast.parse(text)
-        except SyntaxError:
+        if (tree := parse(text)) is None:
             continue
         for node in ast.walk(tree):
             if not isinstance(node, ast.ClassDef):

@@ -1028,7 +1028,7 @@ TOOL_FAILED = {"loc": 500, "ruff_issues": None, "unusable": None, "reasons": {"r
 def test_a_failed_quality_tool_stops_before_anything_else_is_paid_for(tmp_path, out, step, unpaid):
     w = World(tmp_path)
     w.scorer = QualityScorer(out, TOOL_FAILED)
-    with pytest.raises(ScorerUnavailable, match="no uvx"):
+    with pytest.raises(ScorerUnavailable, match="no uvx.*Resume to try again, or reject the run .* review.yaml"):
         run_pipeline(w.ctx())
     assert w.messages(unpaid) == [] and w.scorer.calls[-1][0] == "quality"
     state = load_state(w.run_dir)
@@ -1053,3 +1053,16 @@ def test_a_failed_quality_tool_does_not_matter_below_the_gate(tmp_path):
     w.scorer.tests = FAIL
     state = run_pipeline(w.ctx())
     assert state["done"] and state["not_scored"]
+
+
+@pytest.mark.parametrize("out,where", [("quality.json", "the build"), ("quality-final.json", "the final code")])
+def test_a_missing_quality_result_stops_the_run(tmp_path, out, where):
+    w = World(tmp_path)
+
+    class Silent(Scorer):
+        def __call__(self, args, run_dir, **kw):
+            return 1 if f"/run/{out}" in args else super().__call__(args, run_dir, **kw)
+    w.scorer = Silent()
+    with pytest.raises(ScorerUnavailable, match=f"quality gave no result for {where}"):
+        run_pipeline(w.ctx())
+    assert not load_state(w.run_dir)["done"] and w.messages("review-final") == []

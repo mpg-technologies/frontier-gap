@@ -412,6 +412,9 @@ def _record_image(ctx: RunContext, step: str) -> None:
     ctx.update_meta(scorer_images={step: scorer_image()})
 
 
+WAY_OUT = "Resume to try again, or reject the run under invalid in review.yaml"
+
+
 def _check_hidden(hidden: dict | None, where: str) -> None:
     """Stop, resumable, if the scorer failed. Only a result can say that the project itself is at fault."""
     if hidden is None:
@@ -420,7 +423,7 @@ def _check_hidden(hidden: dict | None, where: str) -> None:
         raise ScorerUnavailable(f"the hidden tests could not run for {where}: {hidden['startup_error']}")
     if hidden.get("startup_error") and not hidden.get("app_fault"):
         raise ScorerUnavailable(f"it is unclear whether the project or the scorer is at fault for {where}: "
-                                f"{hidden['startup_error']}. Resume to try again, or reject the run under invalid in review.yaml")
+                                f"{hidden['startup_error']}. {WAY_OUT}")
 
 
 def _check_quality(q: dict | None, where: str) -> None:
@@ -428,8 +431,8 @@ def _check_quality(q: dict | None, where: str) -> None:
     if q is None:
         raise ScorerUnavailable(f"quality gave no result for {where}")
     if q.get("reasons") and q.get("unusable") is None:
-        failed = "; ".join(f"{metric}: {why}" for metric, why in q["reasons"].items())
-        raise ScorerUnavailable(f"quality tools failed for {where}: {failed}")
+        failed = "; ".join(dict.fromkeys(q["reasons"].values()))  # one tool gives several metrics
+        raise ScorerUnavailable(f"quality tools failed for {where}: {failed}. {WAY_OUT}")
 
 
 def score_build(ctx: RunContext) -> None:

@@ -102,3 +102,8 @@ def test_a_mutant_that_stops_the_tests_from_loading_is_caught(tmp_path):
     assert _pytest(Path(sys.executable), tmp_path, 30)
     (tmp_path / "conftest.py").write_text("raise RuntimeError('mutated')\n")
     assert _pytest(Path(sys.executable), tmp_path, 30)
+
+
+def test_code_too_deep_to_parse_gives_no_mutants():
+    good = "def f(x):\n    return x + 1\n"
+    assert {c.file for c in candidates({"a.py": good, "b.py": "x = " + "-" * 20000 + "1\n"})} == {"a.py"}

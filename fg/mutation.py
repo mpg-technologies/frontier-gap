@@ -15,6 +15,7 @@ from pathlib import Path
 from fg import sandbox
 from fg.quality import source_files
 from fg.runner import VENV, _uv, ensure_venv, safe_env, staged
+from fg.source import parse
 
 SWAP = {ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE, ast.GtE: ast.Gt, ast.Eq: ast.NotEq, ast.NotEq: ast.Eq,
         ast.In: ast.NotIn, ast.NotIn: ast.In, ast.Is: ast.IsNot, ast.IsNot: ast.Is,
@@ -60,9 +61,7 @@ def _functions(tree: ast.AST) -> dict[int, str]:
 def candidates(code: dict[str, str]) -> list[Candidate]:
     out = []
     for path, text in sorted(code.items()):
-        try:
-            tree = ast.parse(text)
-        except SyntaxError:
+        if (tree := parse(text)) is None:
             continue
         owner = _functions(tree)
         i = 0

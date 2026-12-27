@@ -1,5 +1,6 @@
 """Data loss injected at the database: only a restart may count, and only for the data the tests stored."""
 import importlib.util
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -167,6 +168,38 @@ def test_tests_that_cannot_load_are_reported_as_broken(outcome, tmp_path, where)
     assert clean["calls"] == 0 and "nothing_like_this" in clean["broken"]
     with pytest.raises(RuntimeError):
         worker.run(Path(sys.executable), "capacity")
+
+
+LOADED_AT_IMPORT = """
+import os
+from app import create_app
+from store import Store
+os.environ["DB"] = os.path.join(os.path.dirname(__file__), "left.db")
+saved = Store()
+if not saved.get("bookings", "b"):
+    raise SystemExit("the saved file is missing")
+if not saved.get("rooms", "a"):
+    raise KeyError("a")
+"""
+
+
+@pytest.mark.parametrize("where", ["conftest.py", "tests/test_it.py"])
+def test_an_app_that_cannot_load_without_the_lost_data_is_not_measured(outcome, tmp_path, where):
+    """A project that opens a database file it was saved with, while being imported, never gets to run its tests."""
+    app = tmp_path / "app"
+    outcome(RESTART_STORE, **AT_START)
+    db = sqlite3.connect(app / "left.db")
+    for table, row in (("rooms", "a"), ("bookings", "b")):
+        db.execute(f"CREATE TABLE {table} (id TEXT)")
+        db.execute(f"INSERT INTO {table} VALUES (?)", (row,))
+    db.commit()
+    db.close()
+    (app / "live.py").write_text(LOADED_AT_IMPORT)
+    (app / where).write_text("import live\n" + (app / where).read_text())
+    worker, py = outcome.worker, Path(sys.executable)
+    clean = worker.run(py, "control")
+    assert clean["calls"] >= 4 and not clean["errors"] and "lost_rooms" in clean["db"]
+    assert worker.storage_outcome(py, "lost_rooms", clean) == "unmeasured"
 
 
 def test_a_scorer_fault_still_stops_the_measurement(outcome, tmp_path):

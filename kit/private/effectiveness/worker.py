@@ -51,7 +51,8 @@ def run(py, fault, db_fault=""):
             return no_tests_ran(f"the tests did not finish in {TIME_LIMIT_S} seconds")
         if proc.returncode == 5:
             return None
-        if control and _unloadable(proc):
+        # Data lost at the database can also stop the project from loading: it may open its file while being imported.
+        if (control or db_fault) and _unloadable(proc):
             return no_tests_ran(_unloadable(proc))
         if not audit.exists() or proc.returncode not in (0, 1):
             raise RuntimeError(str((proc.stdout + proc.stderr)[-800:]))
@@ -74,6 +75,8 @@ def storage_outcome(py, fault, clean):
         # Otherwise (another kind of storage, tables or openings we cannot read) nothing was measured.
         return "unexercised" if "used" in db and not db & {"opaque", "unknown"} else "unmeasured"
     trial = run(py, "control", fault)
+    if trial and "broken" in trial:
+        return "unmeasured"  # the app cannot even load without this data, so no test had a chance to notice the loss
     if not trial or fault not in trial["db"]:
         raise RuntimeError(f"inconsistent execution: {fault} (database)")
     failed = set(trial["errors"]) - set(clean["errors"])

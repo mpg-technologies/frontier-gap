@@ -1,7 +1,7 @@
 """Frontier Gap eval kit tooling."""
 from pathlib import Path
 
-__version__ = "0.3.0"  # also in pyproject.toml, uv.lock and CHANGELOG.md; see docs/releasing.md
+__version__ = "0.4.0"  # also in pyproject.toml, uv.lock and CHANGELOG.md; see docs/releasing.md
 ROOT = Path(__file__).resolve().parent.parent
 KIT = ROOT / "kit"
 # The evaluator's fixtures live here. Agent containers receive separate workspaces.

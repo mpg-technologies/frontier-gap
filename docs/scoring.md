@@ -64,6 +64,10 @@ Versions of the task are never compared: `fg compare` refuses a folder with both
 a batch started on one version cannot be resumed on another. A model may still add another pure-Python
 package; only its exact version is then its own choice.
 
+Runs are also compared only under one setup. A combination keeps its harness version, provider and reply limit, and all
+combinations share the version of a harness and what follows a cut-off reply. `fg compare` refuses
+anything else, and `--resume` does not add runs under a new setup to an old batch.
+
 ## Batches
 
 `scripts/run_open_evals.sh` starts a new batch every time, with a full set of new runs even for a combination that ran

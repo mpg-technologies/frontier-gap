@@ -145,6 +145,13 @@ sends one message at a time with `podman exec`. Decisions and measured findings 
 - **Prompts.** `kit/task/design-prompt.md` opens the design session and `kit/task/build-prompt.md` the build session.
   The design session answers the agent's questions through the simulated user (the private answer sheet), at most 5
   rounds. At most 3 nudges per session, then it is recorded as `stalled`.
+- **Reply limits.** Each model is asked for the longest reply its pinned provider publishes (`max_tokens` in
+  `kit/eval/prices.yaml`), or its harness's maximum if that is lower. Pi asks for less when
+  the context has no room for it. When a reply is cut off at the limit and the harness does not recover by itself, the kit asks the model
+  to continue. When the context was full, or it is unclear which limit it was, the session ends and the work counts as
+  it stands. Requests to continue count towards the 3 nudges, but not as interventions, and the time and cost limits stay as they
+  are. `meta.yaml` records it per session under `replies`, and the harness, provider and limit under `setup`. A run cannot
+  be continued under another setup.
 
 ### Running
 
@@ -156,7 +163,7 @@ uv run python -m fg run --combo pi-deepseek --runs 3
 ```
 
 `fg run` and `fg run-step` refuse (exit 2) when the key or any image is missing, before anything starts. `fg run` also
-refuses when a provider does not serve its model, a model lacks its reasoning level, or the OpenRouter balance is
+refuses when a provider does not serve its model or publishes another reply limit, a model lacks its reasoning level, or the OpenRouter balance is
 below $0.50 per run. `fg doctor --deep` goes further: it sends one small paid request per model and checks which
 provider served it and which reasoning level it ran at. Run
 steps, in order: `design`, `build`, `score-build`, `CR1` to `CR5`, `review`, `review-final`, `score`. Output goes to

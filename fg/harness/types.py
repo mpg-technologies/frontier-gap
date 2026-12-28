@@ -50,6 +50,8 @@ class RoundResult:
     status: str  # one of ROUND_STATUSES
     harness_session_id: str | None
     error: str | None = None
+    stop: str | None = None  # how the last reply ended: length | context | unclear | end, None if the harness does not say
+    cut_replies: int = 0  # replies cut off at the reply limit, the harness's own recoveries included
 
 
 # -- normalised items (the transcript's shape) -------------------------------------------------------------------

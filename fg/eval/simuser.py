@@ -15,6 +15,7 @@ DESIGN_NOW = ("That was the last round of questions. Write docs/design.md now: d
 DESIGN_NUDGE = "Write your design to docs/design.md, then reply."
 NUDGE = "Continue until the service is built and its tests pass, then give your final report."
 REVIEWER_NUDGE = "Continue until rubric.yaml is written to the workspace root."
+CONTINUE = "Your last reply was cut off because it reached the output limit. Please continue."
 
 ANSWERS_MD = PRIVATE / "task" / "answers.md"
 _IDS = ("A1", "A2", "A3", "A4", "A5")

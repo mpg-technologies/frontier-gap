@@ -38,7 +38,9 @@ class Harness:
         s.home.mkdir(parents=True, exist_ok=True)
         s.work.mkdir(parents=True, exist_ok=True)
         adapter.write_config(s.home, s.role, self.prices)
-        env = adapter.env(s.role) if s.judge else {**AGENT_ENV_BUILD, **adapter.env(s.role)}
+        env = adapter.env(s.role, self.prices)
+        if not s.judge:
+            env = {**AGENT_ENV_BUILD, **env}
         network = judge_network(s.run_id) if s.judge else build_network(s.run_id)
         mounts = {s.home: "/home/agent", s.work: "/work"}
         if s.packages:
@@ -55,7 +57,7 @@ class Harness:
         names its session, so a crash mid-round can still resume it. timeout / over_budget remove the container.
         Raises PodmanUnavailable when podman cannot run the round at all."""
         adapter = ADAPTERS[s.role.harness]
-        parser = adapter.parser(budget.prior_cost_usd, self.prices, s.role.model)
+        parser = adapter.parser(budget.prior_cost_usd, self.prices, s.role)
         proc = self.containers.exec(s.container, adapter.argv(s, message))  # PodmanUnavailable propagates
         lines: queue.Queue = queue.Queue()
         stderr: deque[str] = deque(maxlen=STDERR_LINES)
@@ -135,7 +137,8 @@ class Harness:
             status = "error" if error else "ok"
         return RoundResult([message_item("user", message), *parser.items], parser.final_text,
                            parser.session_cost_usd, status, parser.session_id or s.harness_session_id,
-                           scrub(error)[0] if error else None)
+                           scrub(error)[0] if error else None,
+                           parser.stop if status == "ok" else None, parser.cut_replies)
 
 
 def _pump(stream, put) -> None:

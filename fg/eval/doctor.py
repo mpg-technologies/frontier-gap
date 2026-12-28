@@ -13,7 +13,7 @@ import httpx
 
 from fg import PRIVATE, PRIVATE_MISSING, ROOT, has_private
 from fg.eval import scorer
-from fg.eval.config import KitConfig, Role, read_env
+from fg.eval.config import KitConfig, Price, Role, read_env, reply_limit, route_limit
 from fg.eval.served import SESSION_FILES, UNCONFIRMED, json_values, served_by
 from fg.harness import images
 from fg.harness.adapters import ADAPTERS
@@ -55,16 +55,30 @@ def harness_available(role: Role) -> bool:
 OPENROUTER_ENDPOINTS = "https://openrouter.ai/api/v1/models/{model}/endpoints"
 
 
-def openrouter_endpoints(model: str) -> list[str]:
-    """Provider tags (e.g. deepinfra/fp8) OpenRouter lists for a model; public, no key needed."""
+def openrouter_endpoints(model: str) -> dict[str, int | None]:
+    """The provider tags (e.g. deepinfra/fp8) OpenRouter lists for a model, each with the longest reply it publishes;
+    public, no key needed."""
     r = httpx.get(OPENROUTER_ENDPOINTS.format(model=model), timeout=20)
     r.raise_for_status()
-    return [e.get("tag") or e.get("provider_name") for e in (r.json().get("data") or {}).get("endpoints", [])]
+    return {e.get("tag") or e.get("provider_name"): e.get("max_completion_tokens")
+            for e in (r.json().get("data") or {}).get("endpoints", [])}
 
 
-def _provider_checks(roles: list[Role]) -> list[Check]:
-    """Each pinned provider must serve its model, or every request to it fails (fallbacks are off)."""
+def _limit_check(role: Role, prices: dict[str, Price], published: int | None) -> Check:
+    """The reply limit in prices.yaml must be the one the provider publishes, or below it on purpose."""
+    ours = route_limit(role, prices)
+    ok = published is not None and (ours == published or prices[role.model].lower_limit and ours < published)
+    says = f"publishes {published}" if published is not None else "publishes no reply limit"
+    return Check(f"limit:{role.model}@{role.provider}", ok, f"prices.yaml has {ours}, {role.provider} {says}",
+                 None if ok else "update max_tokens in kit/eval/prices.yaml, or pick another provider. A new limit is a "
+                                 "new setup: its runs cannot be mixed with earlier ones")
+
+
+def _provider_checks(roles: list[Role], prices: dict[str, Price]) -> list[Check]:
+    """Each pinned provider must serve its model, or every request to it fails (fallbacks are off), and allow the reply
+    limit we ask for."""
     checks = []
+    limited = {(r.model, r.provider): r for r in roles if reply_limit(r, prices)}
     pins = sorted({(r.model, r.provider) for r in roles if r.backend == "openrouter" and r.provider})
     for model, provider in pins:
         name = f"provider:{model}@{provider}"
@@ -78,6 +92,8 @@ def _provider_checks(roles: list[Role]) -> list[Check]:
         checks.append(Check(name, ok, f"{provider} serves {model}" if ok else
                             f"{provider} does not serve {model}; OpenRouter lists: {', '.join(tags) or 'none'}",
                             None if ok else "pick a listed provider in kit/eval/combos.yaml"))
+        if ok and (model, provider) in limited:
+            checks.append(_limit_check(limited[model, provider], prices, tags[provider]))
     return checks
 
 
@@ -122,17 +138,20 @@ def openrouter_balance(key: str) -> float:
     return float(data["total_credits"]) - float(data["total_usage"])
 
 
-def _credit_check(key: str, runs: int, builders: Iterable[Role]) -> Check:
+def _credit_check(key: str, runs: int, builders: Iterable[Role], prices: dict[str, Price]) -> Check:
     """Enough OpenRouter credit for the runs. A model on another backend spends none, but the simulated user and
     reviewer still go through OpenRouter, which must not be empty. Keys of your own at a provider (BYOK) bill there: --deep tests those."""
-    need = RUN_CREDIT_USD * runs if any(r.backend == "openrouter" for r in builders) else 0
+    paid = [r for r in builders if r.backend == "openrouter"]
+    # OpenRouter holds the price of the longest reply a request asks for, and refuses the request without that much credit.
+    held = max(((reply_limit(r, prices) or 0) * prices[r.model].output / 1e6 for r in paid if r.model in prices), default=0)
+    need = RUN_CREDIT_USD * runs + held if paid else 0
     try:
         left = openrouter_balance(key)
     except Exception as e:  # an httpx error can quote the request: give its type only
         return Check("credit", False, f"could not read the OpenRouter balance ({type(e).__name__})",
                      "check network access to openrouter.ai and that the key may read credits")
     ok = left >= need and left > 0
-    return Check("credit", ok, f"${left:.2f} left; {runs} run(s) need about ${need:.2f}",
+    return Check("credit", ok, f"${left:.2f} left; {runs} run(s) need about ${need:.2f}, ${held:.2f} of it held for one reply",
                  None if ok else "add credit at openrouter.ai/settings/credits or run fewer")
 
 
@@ -330,7 +349,8 @@ def _cleanup_check(containers, confirm) -> Check:
 def free_checks(cfg: KitConfig, combo: str, env: dict[str, str], runs: int) -> list[Check]:
     """What can be checked at no cost before `fg run` starts paying: provider pins, reasoning levels and credit."""
     roles = [cfg.combos[combo], *cfg.roles.values()]
-    return [*_provider_checks(roles), *_effort_checks(roles), _credit_check(env["OPENROUTER_API_KEY"], runs, [cfg.combos[combo]])]
+    return [*_provider_checks(roles, cfg.prices), *_effort_checks(roles), _credit_check(env["OPENROUTER_API_KEY"], runs, [cfg.combos[combo]],
+                          cfg.prices)]
 
 
 def doctor(cfg: KitConfig, containers_factory: Callable[[], object], deep: bool = False, cleanup: bool = False,
@@ -353,9 +373,9 @@ def doctor(cfg: KitConfig, containers_factory: Callable[[], object], deep: bool 
         ok = harness_available(role)
         checks.append(Check(f"harness:{key}", ok, f"{role.harness} {'has an adapter' if ok else 'is unknown'}",
                             None if ok else harness_fix(role.harness)))
-    checks.extend(_provider_checks([*combos.values(), *cfg.roles.values()]))
+    checks.extend(_provider_checks([*combos.values(), *cfg.roles.values()], cfg.prices))
     checks.extend(_effort_checks([*combos.values(), *cfg.roles.values()]))
-    checks.append(_credit_check(env["OPENROUTER_API_KEY"], runs, combos.values()))
+    checks.append(_credit_check(env["OPENROUTER_API_KEY"], runs, combos.values(), cfg.prices))
     backend_checks = _backend_checks(cfg, combo, env)
     checks.extend(backend_checks)
     ready = pod.ok and all(c.ok for c in [*image_checks, *backend_checks])

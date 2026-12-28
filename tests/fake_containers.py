@@ -79,7 +79,7 @@ def claude_lines(text: str, cost_total: float, sid: str, tools: list[dict] = (),
     out.append({"type": "assistant", "session_id": sid,
                 "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}})
     out.append({"type": "result", "subtype": "error_during_execution" if is_error else "success", "is_error": is_error,
-                "result": text, "total_cost_usd": cost_total, "session_id": sid})
+                "result": text, "total_cost_usd": cost_total, "session_id": sid, "stop_reason": "end_turn"})
     return out
 
 
@@ -98,7 +98,7 @@ def pi_lines(text: str, cost: float, sid: str, tools: list[dict] = ()) -> list[d
         out.append({"type": "message_end", "message": {"role": "toolResult", "toolCallId": cid, "toolName": t["name"],
                                                        "content": [{"type": "text", "text": t.get("output", "")}]}})
     out.append(pi_message([{"type": "text", "text": text}], cost))
-    out.append({"type": "agent_end", "messages": []})
+    out += [{"type": "agent_end", "messages": []}, {"type": "agent_settled", "aborted": False}]
     return out
 
 

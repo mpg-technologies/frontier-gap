@@ -7,7 +7,7 @@ import yaml
 
 from fg.run_artifacts import ACCEPTANCE_REPLAY, REPLAY_PENDING, TEST_EVIDENCE, saved_artifact
 from fg.score import CRS, WEIGHTS, points, score as score_v1
-from fg.run_artifacts import task_version
+from fg.run_artifacts import raw_meta, task_version
 from fg.validity import invalid_reason, read_review, unconfirmed_sessions
 
 CONFIG = WEIGHTS.with_name("points.yaml")
@@ -234,7 +234,8 @@ def score(root, *, historical=False, replay=False):
     meta = v1["recorded"]
     profile = "historical" if historical else "expanded" if replay else "measured"
     card = {"profile": profile, "task": task_version(root),
-            "combo": meta["combo"] or root.resolve().parent.name, "run": meta["run"] or _folder_number(root), "v1": v1["total"], "total": None, "status": "incomplete"}
+            "combo": meta["combo"] or root.resolve().parent.name, "run": meta["run"] or _folder_number(root), "v1": v1["total"], "total": None, "status": "incomplete",
+            **{k: v for k, v in raw_meta(root).items() if k in ("setup", "replies")}}
     card["unconfirmed"] = unconfirmed_sessions(root)
     try:
         invalid = invalid_reason(root)

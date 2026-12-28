@@ -61,22 +61,22 @@ class KeyContainers:
         return list(self.names)
 
 
-SERVED = {"deepseek/deepseek-v4.1-flash-1017": ["deepinfra/fp8", "fireworks"],
-          "deepseek/deepseek-v4.1-flash-1214": ["deepinfra/fp8"],
-          "thinkingmachines/inkling-2-small": ["deepinfra/fp4"],
-          "qwen/qwen4-35b-a3b": ["deepinfra/fp4", "morph/fp8"],
-          "anthropic/claude-opus-5.5": ["anthropic", "amazon-bedrock"],
-          "anthropic/claude-sonnet-5.5": ["anthropic", "google-vertex/global"],
-          "meta/muse-glimmer-1.5": ["deepinfra/fp4", "inworld"],
-          "mistralai/mistral-5-flash": ["mistral/zdr"],
-          "openai/gpt-6.2-sol": ["openai", "azure"]}
+SERVED = {"deepseek/deepseek-v4.1-flash-1017": {"deepinfra/fp8": 393216, "fireworks": 943718},
+          "deepseek/deepseek-v4.1-flash-1214": {"deepinfra/fp8": 393216},
+          "thinkingmachines/inkling-2-small": {"deepinfra/fp4": 943718},
+          "qwen/qwen4-35b-a3b": {"deepinfra/fp4": 943718, "morph/fp8": 131072},
+          "anthropic/claude-opus-5.5": {"anthropic": 128000, "amazon-bedrock": 128000},
+          "anthropic/claude-sonnet-5.5": {"anthropic": 128000, "google-vertex/global": 128000},
+          "meta/muse-glimmer-1.5": {"deepinfra/fp4": 943718, "inworld": 943718},
+          "mistralai/mistral-5-flash": {"mistral/zdr": 262144},
+          "openai/gpt-6.2-sol": {"openai": 128000, "azure": 128000}}
 
 
 @pytest.fixture(autouse=True)
 def openrouter(monkeypatch):
     """Doctor's provider check reads OpenRouter's public endpoint list; tests never touch the network."""
     served = dict(SERVED)
-    monkeypatch.setattr("fg.eval.doctor.openrouter_endpoints", lambda model: served.get(model, []))
+    monkeypatch.setattr("fg.eval.doctor.openrouter_endpoints", lambda model: served.get(model, {}))
     monkeypatch.setattr("fg.eval.doctor.openrouter_efforts", lambda: {r.model: ["low", r.reasoning_effort]
                         for r in load_config().all_roles() if r.reasoning_effort})
     monkeypatch.setattr("fg.eval.doctor.openrouter_balance", lambda key: 20.0)
@@ -120,10 +120,12 @@ def test_doctor_deep_fails_a_round_on_the_wrong_route(tmp_path, monkeypatch):
 
 
 def test_doctor_checks_credit_for_the_planned_runs(tmp_path, monkeypatch):
+    """OpenRouter holds back the price of the longest reply a request may get, and refuses it without that much credit."""
     monkeypatch.setattr("fg.eval.doctor.openrouter_balance", lambda key: 1.2)
-    for runs, ok in ((2, True), (3, False)):
-        c = next(c for c in run_doctor(tmp_path, runs=runs)[1] if c.name == "credit")
+    for combo, runs, ok in (("pi-deepseek-1214", 2, True), ("pi-deepseek-1214", 3, False), ("claude-opus", 1, False)):
+        c = next(c for c in run_doctor(tmp_path, combo=combo, runs=runs)[1] if c.name == "credit")
         assert c.ok is ok and "$1.20" in c.detail
+    assert "$3.06" in c.detail  # 0.50 for the run and 128,000 tokens at $20 per million
 
     def down(key):
         raise RuntimeError(f"Bearer {key}")
@@ -314,10 +316,35 @@ def test_doctor_checks_only_selected_combo_backend(tmp_path):
 
 
 def test_doctor_fails_a_pin_the_provider_does_not_serve(tmp_path, openrouter):
-    openrouter["deepseek/deepseek-v4.1-flash-1017"] = ["deepinfra/fp4"]
+    openrouter["deepseek/deepseek-v4.1-flash-1017"] = {"deepinfra/fp4": 393216}
     _, checks = run_doctor(tmp_path)
     c = next(c for c in checks if c.name == "provider:deepseek/deepseek-v4.1-flash-1017@deepinfra/fp8")
     assert not c.ok and "deepinfra/fp4" in c.detail and c.fix
+
+
+def test_doctor_confirms_every_reply_limit_it_will_ask_for(tmp_path):
+    _, checks = run_doctor(tmp_path)
+    limits = {c.name: c for c in checks if c.name.startswith("limit:")}
+    assert "limit:qwen/qwen4-35b-a3b@morph/fp8" in limits and "limit:qwen/qwen4-35b-a3b@deepinfra/fp4" in limits
+    assert not any("gpt" in name for name in limits)  # Codex is told no limit
+    assert all(c.ok for c in limits.values())
+
+
+@pytest.mark.parametrize("published,said", [(65536, "65536"), (262144, "262144"), (None, "no reply limit")])
+def test_doctor_stops_when_the_published_reply_limit_differs(tmp_path, openrouter, published, said):
+    openrouter["qwen/qwen4-35b-a3b"] = {"morph/fp8": published}
+    _, checks = run_doctor(tmp_path, combo="pi-qwen4-35b-morph")
+    c = next(c for c in checks if c.name == "limit:qwen/qwen4-35b-a3b@morph/fp8")
+    assert not c.ok and said in c.detail and "131072" in c.detail and "prices.yaml" in c.fix
+
+
+def test_doctor_accepts_a_limit_kept_low_on_purpose_but_not_one_too_high(tmp_path, openrouter):
+    name = "limit:meta/muse-glimmer-1.5@deepinfra/fp4"
+    _, checks = run_doctor(tmp_path, combo="pi-glimmer-openrouter")
+    assert next(c for c in checks if c.name == name).ok
+    openrouter["meta/muse-glimmer-1.5"] = {"deepinfra/fp4": 4096}
+    _, checks = run_doctor(tmp_path, combo="pi-glimmer-openrouter")
+    assert not next(c for c in checks if c.name == name).ok
 
 
 def test_doctor_openrouter_unreachable_fails_pin_checks(tmp_path, monkeypatch):

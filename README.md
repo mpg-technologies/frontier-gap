@@ -189,8 +189,9 @@ counts against a step's time limit (on macOS, prefix the command with `caffeinat
    Set a `provider` pin for OpenRouter. For Ollama, use `backend: ollama`, use the model ID from `ollama list`,
    and omit `provider`.
 2. If the model ID is new, add a row in [`kit/eval/prices.yaml`](kit/eval/prices.yaml) with `input` and
-   `output` prices in USD per million tokens. Use zero for a local model. For Pi, also set `context_window`
-   and `max_tokens` to match the endpoint and your eval's output limit.
+   `output` prices in USD per million tokens. Use zero for a local model. For Pi and Claude Code, also set
+   `max_tokens`, the longest reply the provider publishes, for each provider pin: `max_tokens: {deepinfra/fp8: 393216}`,
+   or one number for a local model. Pi needs `context_window` too. To ask for less on purpose, add `lower_limit: true`.
 3. Run a preflight and then one eval, substituting your new combo name for `my-combo`.
 
    ```bash

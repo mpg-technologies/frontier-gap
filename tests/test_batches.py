@@ -163,7 +163,7 @@ for i in range(total - have):
 
 def test_the_script_repeats_stops_and_resumes(tmp_path):
     import shutil
-    for part in ("fg", "kit/eval", "scripts"):
+    for part in ("fg", "kit/eval", "kit/containers/agent", "scripts"):
         shutil.copytree(ROOT / part, tmp_path / part, ignore=shutil.ignore_patterns("__pycache__"))
     (tmp_path / "bin").mkdir()
     (tmp_path / "fake.py").write_text(FAKE_RUN)
@@ -193,3 +193,14 @@ def test_the_script_repeats_stops_and_resumes(tmp_path):
     code, out = script("--yes", *combos)  # the same combinations again: a second full batch
     assert code == 0 and count() == [4, 4] and "--batch" in out
     assert len(list((tmp_path / "runs/.batches").iterdir())) == 2
+
+
+def test_a_batch_is_not_finished_with_another_setup(tmp_path):
+    old, new = {"x": {"reply_limit": 32000}}, {"x": {"reply_limit": 131072}}
+    batch = start(tmp_path, setups=old)
+    assert batch["setups"] == old and start(tmp_path, combos=(), count=None, resume="", setups=old)["name"] == batch["name"]
+    with pytest.raises(BatchError, match="setup"):
+        start(tmp_path, combos=(), count=None, resume="", setups=new)
+    for n in (1, 2):
+        add(tmp_path, "x", n, batch["name"])
+    start(tmp_path, combos=(), count=None, resume="", setups=new)  # only its scoring is left

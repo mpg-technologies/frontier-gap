@@ -118,7 +118,7 @@ def _next_name(batches: list[dict], day: str) -> str:
 
 
 def _choose(runs: Path, known: set[str], combos: list[str], count: int | None, resume: str | None, new: bool,
-            now) -> dict:
+            now, setups: dict | None = None) -> dict:
     batches = load(runs)
     if resume is not None:
         if combos or count or new:
@@ -132,6 +132,12 @@ def _choose(runs: Path, known: set[str], combos: list[str], count: int | None, r
         if batch["task"] != TASK_VERSION and any(missing(runs, batch).values()):
             raise BatchError(f"batch {batch['name']} was started on task version {batch['task']}; the kit is now on "
                              f"{TASK_VERSION}. Start a new batch with --new")
+        if setups is not None and any(missing(runs, batch).values()):
+            other = [c for c in batch["combos"] if (batch.get("setups") or {}).get(c) != setups.get(c)]
+            if other:
+                raise BatchError(f"batch {batch['name']} was started with another setup for {', '.join(other)} (harness, provider, "
+                                 "reply limit or what follows a cut-off). Its runs could not be compared with new ones: start a "
+                                 "new batch with --new")
         return batch
     if batches and any(missing(runs, batches[-1]).values()) and not new:
         last = batches[-1]
@@ -148,14 +154,16 @@ def _choose(runs: Path, known: set[str], combos: list[str], count: int | None, r
     if count < 1:
         raise BatchError("--runs must be at least 1")
     return {"name": _next_name(batches, now.strftime("%Y-%m-%d")), "combos": list(dict.fromkeys(combos)),
-            "runs": count, "task": TASK_VERSION, "created": now.isoformat()}
+            "runs": count, "task": TASK_VERSION, "created": now.isoformat(),
+            **({"setups": {c: setups[c] for c in dict.fromkeys(combos)}} if setups else {})}
 
 
 def open_batch(runs: Path, known: set[str], combos: list[str], count: int | None, resume: str | None, new: bool,
-               yes: bool, now, ask=None) -> dict | None:
-    """Pick or create the batch to run, after showing its cost and getting a yes. None if the answer was no."""
+               yes: bool, now, ask=None, setups: dict | None = None) -> dict | None:
+    """Pick or create the batch to run, after showing its cost and getting a yes. None if the answer was no. ``setups``:
+    what each combination runs under now (fg.eval.setup); a batch is not finished under another."""
     runs.mkdir(parents=True, exist_ok=True)
-    batch = _choose(runs, known, combos, count, resume, new, now)
+    batch = _choose(runs, known, combos, count, resume, new, now, setups)
     print(describe(runs, batch), file=sys.stderr, flush=True)
     if not yes and any(missing(runs, batch).values()):
         ask = ask or _ask

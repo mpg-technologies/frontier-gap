@@ -2,7 +2,7 @@ import pytest
 
 from fg.eval.config import Budget, Role
 from fg.eval.simuser import (
-    DESIGN_NOW, DESIGN_NUDGE, FALLBACK, NO_QUESTIONS, NUDGE, REVIEWER_NUDGE, Classification, Question,
+    CONTINUE, DESIGN_NOW, DESIGN_NUDGE, FALLBACK, NO_QUESTIONS, NUDGE, REVIEWER_NUDGE, Classification, Question,
     parse_answers,
 )
 from fg.eval.turnloop import (
@@ -407,3 +407,99 @@ def test_only_time_spent_working_counts_against_the_budget(tmp_path):
     st = LoopState.from_dict(rec.saved[-1])
     assert run(later, s, st, BuildPolicy(), Simuser(C())) == "done"
     assert later.budgets[0].deadline == 9_000_000 + 30 * 60
+
+
+# -- replies cut off at the reply limit ----------------------------------------------------------------------------
+
+def cut(text="", stop="length", **kw):
+    """A round whose last reply did not end by itself."""
+    def round_(s, message):
+        r = reply(text, **kw)(s, message)
+        r.stop, r.cut_replies = stop, int(stop == "length")
+        return r
+    return round_
+
+
+def test_a_cut_off_change_is_asked_to_continue_once_per_cut_off(tmp_path):
+    h, s, st = setup(tmp_path, cut("half a"), reply("Finished."))
+    sim = Simuser(C())
+    assert run(h, s, st, MaintainPolicy(), sim) == "done"
+    assert h.sent == ["prompt", CONTINUE]
+    assert [text for text, _ in sim.calls] == ["Finished."]  # half a message is not classified
+    assert (st.continues, st.nudges, st.cut_replies) == (1, 0, 1)
+    assert [q["stop"] for q in st.qa] == ["length", None]
+
+
+def test_cut_offs_and_nudges_share_one_limit(tmp_path):
+    h, s, st = setup(tmp_path, cut(), reply("Hm."), cut(), cut())
+    assert run(h, s, st, BuildPolicy(), Simuser(C())) == "stalled"
+    assert h.sent == ["prompt", CONTINUE, NUDGE, CONTINUE] and st.continues + st.nudges == MAX_NUDGES
+
+
+def test_a_change_still_cut_off_after_the_limit_is_judged_as_it_stands(tmp_path):
+    h, s, st = setup(tmp_path, *[cut()] * (MAX_NUDGES + 1))
+    assert run(h, s, st, MaintainPolicy(), no_simuser) == "done"
+    assert len(h.sent) == MAX_NUDGES + 1 and st.cut_replies == MAX_NUDGES + 1
+
+
+@pytest.mark.parametrize("stop", ["end", None])
+def test_only_a_confirmed_cut_off_is_continued(tmp_path, stop):
+    h, s, st = setup(tmp_path, cut("Done.", stop=stop))
+    assert run(h, s, st, MaintainPolicy(), Simuser(C())) == "done"
+    assert h.sent == ["prompt"] and st.continues == 0
+
+
+@pytest.mark.parametrize("status,outcome", [("timeout", "budget"), ("over_budget", "budget"), ("error", "crashed")])
+def test_no_continuation_after_a_limit_or_an_error(tmp_path, status, outcome):
+    h, s, st = setup(tmp_path, cut(status=status, error="x"))
+    assert run(h, s, st, MaintainPolicy(), no_simuser) == outcome
+    assert h.sent == ["prompt"] and st.continues == 0
+
+
+def test_a_continuation_gets_no_new_budget(tmp_path):
+    h, s, st = setup(tmp_path, cut(cost=2.0), reply("Finished."))
+    first = h.steps[0]
+
+    def slow(s_, message):
+        h.time += 600
+        return first(s_, message)
+    h.steps[0] = slow
+    run(h, s, st, MaintainPolicy(), Simuser(C()))
+    assert h.budgets[1].deadline == h.budgets[0].deadline and h.budgets[1].prior_cost_usd == 2.0
+
+
+def test_a_cut_off_round_survives_a_kill_before_it_is_judged(tmp_path):
+    h, s, st = setup(tmp_path, cut("half a"))
+    rec = Recorder()
+
+    class Killed(Exception):
+        pass
+
+    def save(state):
+        rec.save(state)
+        if state.pending:
+            raise Killed
+    with pytest.raises(Killed):
+        drive(h, s, st, MaintainPolicy(), BIG, no_simuser, save, rec.record, ANS)
+    again = LoopState.from_dict(rec.saved[-1])
+    h2 = ScriptedHarness(reply("Finished."))
+    assert run(h2, s, again, MaintainPolicy(), Simuser(C())) == "done"
+    assert h2.sent == [CONTINUE] and (again.continues, again.cut_replies, again.rounds) == (1, 1, 2)
+
+
+def test_continuations_are_counted_across_a_resume(tmp_path):
+    h, s, st = setup(tmp_path, cut(), continues=MAX_NUDGES)
+    st = LoopState.from_dict(st.to_dict())
+    assert run(h, s, st, MaintainPolicy(), no_simuser) == "done"
+    assert h.sent == ["prompt"]
+
+
+@pytest.mark.parametrize("stop,used", [("context", 0), ("unclear", 0), ("length", MAX_NUDGES)])
+@pytest.mark.parametrize("policy,files,outcome", [
+    (DesignPolicy, (), "stalled"), (DesignPolicy, ["docs/design.md"], "done"), (BuildPolicy, (), "stalled"),
+    (BuildPolicy, ["run.sh"], "done"), (MaintainPolicy, (), "done")])
+def test_a_final_cut_off_ends_the_session_without_another_message(tmp_path, stop, used, policy, files, outcome):
+    """Half a message is not read for questions either: it could earn points for one."""
+    h, s, st = setup(tmp_path, cut("What room?", stop=stop, files=files), continues=used)
+    assert run(h, s, st, policy(), no_simuser) == outcome
+    assert h.sent == ["prompt"] and st.nudges == 0 and st.questions == st.late_questions == 0

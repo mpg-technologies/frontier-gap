@@ -240,7 +240,8 @@ kit/private/       checked-in evaluator fixtures kept separate from the agent wo
                    CR stage by FG_CRS), mutants/ (each must fail a hidden test), scoring/reference-quality.json
 kit/rubrics/       blind review rubrics and the score template
 kit/scoring/       points.yaml (scoring rules), weights.yaml (original anchors)
-fg/                the CLI: python -m fg test | quality | mutation | footprint | score | report | validate | doctor | images | run | run-step
+kit/local/         your own copy of tests that are not public, if you have one; git ignores it (docs/runbook.md)
+fg/                the CLI: python -m fg test | quality | mutation | footprint | score | report | validate | doctor | images | run | run-step | pilot
 fg/harness/        containers, proxies, images and the three harness adapters (one round per `podman exec`)
 fg/eval/           the run pipeline: turn loop, simulated user, steps, doctor, redaction, scorer
 tests/             tests for fg itself

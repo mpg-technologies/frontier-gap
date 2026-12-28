@@ -590,7 +590,7 @@ def test_doctor_prints_repo_relative_paths(tmp_path):
     assert shown(ROOT / ".env") == ".env" and shown(ROOT / "kit" / "private") == "kit/private"
     assert shown(tmp_path / ".env") == str(tmp_path / ".env")  # outside the repo: as given
     _, checks = run_doctor(tmp_path)
-    assert next(c for c in checks if c.name == "private kit").detail == "kit/private present"
+    assert next(c for c in checks if c.name == "private kit").detail == "kit/private present, task version 2"
     assert str(ROOT) not in format_checks(checks)
     assert fg.PRIVATE_MISSING.startswith("kit/private is missing")
 

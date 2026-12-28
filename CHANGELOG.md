@@ -6,6 +6,21 @@ anything that makes new scores incomparable with old ones.
 
 The task given to models has its own version, `TASK_VERSION`. Runs from different task versions are never compared.
 
+## [Unreleased]
+
+### Added
+
+- **Other tests can take the place of the public ones.** Put them in `kit/local`, which git ignores. They name their own change
+  requests and can bring their own points, limits and task text. Without them nothing changes: the five public change
+  requests, points and scores stay as they were. See `docs/runbook.md`.
+- Such tests can mark change requests as hard. A hard one can count more, must open a database written by the version before
+  it, and can be tried on the reference with `fg pilot` before a full run is paid for.
+- `fg compare` shows how many runs follow each rule the brief leaves open, and names runs that were told a rule and still break it.
+
+### Changed
+
+- `fg run`, `fg run-step`, `fg score`, `fg evidence` and `fg compare` refuse or leave out runs made with other tests, and name them.
+
 ## [0.4.0] - 2026-12-28
 
 ### Breaking changes

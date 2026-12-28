@@ -147,3 +147,13 @@ def test_the_install_script_says_when_the_projects_own_packages_are_in(tmp_path)
                     for s in (packages.INSTALL + packages.INSTALL_TOOLS, packages.INSTALL))
     assert whole.returncode == 1 and whole.stderr.split() == [packages.PROJECT_OK, "clash"]
     assert alone.returncode == 0
+
+
+def test_the_previous_versions_packages_are_kept_apart(tmp_path, monkeypatch):
+    monkeypatch.setattr(packages, "STORE", tmp_path / "store")
+    monkeypatch.setattr(packages, "_prepare", lambda files, image, conn, saved, *a: saved.mkdir(parents=True))
+    (tmp_path / "requirements.txt").write_text("httpx\n")
+    (tmp_path / "pins").write_text("httpx==1\n")
+    now, before = (packages.package_args(tmp_path, "i", pins=tmp_path / "pins", previous=p) for p in (False, True))
+    assert "UV_CACHE_DIR=/packages" in now and "UV_OVERRIDE=/pins.txt" in now
+    assert before[0] == "-v" and before[1].endswith(":/packages-previous:O") and before[2:] == ["-e", "FG_PREVIOUS_CACHE=/packages-previous"]

@@ -1,10 +1,11 @@
 import json
 
 import pytest
+import yaml
 
 from fg.cli import main
 from fg.compare import comparison, verdict
-from fg.scoring import CRS, score
+from fg.scoring import CONFIG, CRS, score
 from test_score import make_run
 
 
@@ -19,7 +20,7 @@ def run(tmp_path):
                 "passed": sum(counts.values()), "by_tag": {k: {"passed": n, "total": n} for k, n in counts.items()}}
 
     (d / "tests.json").write_text(json.dumps(snapshot()))
-    for cr, n in zip(CRS, [6, 4, 6, 4, 6]):
+    for cr, n in yaml.safe_load(CONFIG.read_text())["changes"].items():
         counts[f"cr:{cr}"] = n
         (d / f"footprint-{cr}.json").write_text(json.dumps({
             "hidden": snapshot(), "src_lines": 5, "src_files": 1, "changed": ["tests/test_new.py"]}))

@@ -5,3 +5,5 @@ __pycache__/
 .superpowers/
 runs/
 .env
+# Tests that are not public (docs/runbook.md)
+kit/local

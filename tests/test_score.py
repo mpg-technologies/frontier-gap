@@ -3,10 +3,10 @@ from pathlib import Path
 
 import yaml
 
+from fg.changes import CRS
 from fg.report import report
 from fg.score import WEIGHTS, points, score, static_quality
 
-CRS = ["CR1", "CR2", "CR3", "CR4", "CR5"]
 REF_QUALITY = json.loads((Path(__file__).parent / "fixtures" / "ref_quality.json").read_text())
 
 

@@ -6,11 +6,11 @@ from pathlib import Path
 
 import yaml
 
-from fg import KIT
+from fg import kit_file
+from fg.changes import CRS
 from fg.footprint import base_failures
 
-WEIGHTS = KIT / "scoring" / "weights.yaml"
-CRS = ["CR1", "CR2", "CR3", "CR4", "CR5"]
+WEIGHTS = kit_file("scoring/weights.yaml")
 ZERO_SCORE_REASONS = ("no tests found", "fail before mutation")
 
 

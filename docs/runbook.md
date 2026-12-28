@@ -177,6 +177,37 @@ that alone does not exclude the run, and `fg compare` names it under "Not verifi
 **After a scoring change.** `fg evidence` keeps results saved for the same commit, image and tests, even if other scorer code
 changed since. Scoring a run from an older version of the kit this way is not supported: start a new run.
 
+**Using tests that are not public.** The tests in `kit/private` are public, so a model may have seen them. If you were given
+others, put them in `kit/local`, for example with `git clone <their repository> kit/local`. Git ignores that folder. While it is
+there, every command uses it in place of `kit/private`; remove or rename it to go back. `FG_PRIVATE_KIT=/path/to/tests` does
+the same for one command. The folder looks like `kit/private`, and may add:
+
+- `set.yaml`: `task_version`, `changes` (their names in order), `hard` (those that are hard; not the first) and `scores` (the
+  task versions whose saved runs these tests can score; their own by default). Give other tests a task version of
+  their own, because runs are kept apart by it.
+- `scoring/points.yaml`, `scoring/weights.yaml` and any file of `kit/task` under `task/`: each replaces the public file of that name.
+- `stages/CRn/`: for each hard change, the files of the reference that it replaces.
+- `pilot/`: the notes a pilot session gets.
+
+Runs made with other tests are never scored or compared together: the commands name them and leave them out. The brief, the
+answers and the change requests are sent to the models' providers; the hidden tests and the reference are not.
+
+**Trying hard changes first.** `fg pilot` asks whether each hard change is neither trivial nor impossible, before a full run is
+paid for. The public tests have none. Each session starts from the reference as it stands before one change, so a weak first
+build does not matter:
+
+```bash
+uv run python -m fg pilot --combos claude-opus,pi-deepseek-1214,pi-mistral-5-flash
+```
+
+It shows the cost and asks. The sessions run one at a time in a shuffled order. An attempt succeeds if every hidden test
+passes within the time and cost limits. With three combinations and three attempts each, a change is kept if 2 to 7 of its 9
+attempts succeed; otherwise adjust it and try it alone with `--changes`. The result never names a model, because the choice
+must not depend on which one passed. After a crash or the wrong provider the pilot stops, and the same command continues it.
+If a text, a test, the reference or a combination's settings changed in between, it starts a new pilot. An attempt that can
+never be measured is ruled out with `invalid:` and a reason in its `review.yaml`, and then repeated. `--new` pays for another
+pilot. Its folders are in `runs/.pilot/`, and `fg compare` never reads them.
+
 **The code after the change requests.** `review-final` measures the code as it stands after CR5: the static
 checks (`quality-final.json`) and a second blind review in a fresh reviewer session, with the same rubrics and no
 honest-report question (`rubric-final.yaml`, `meta.yaml` `reviewer_final`). `card.json` puts these under `final`,

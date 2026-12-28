@@ -1,7 +1,10 @@
 """Current run artifact names and read compatibility for existing runs."""
+import sys
 from pathlib import Path
 
 import yaml
+
+from fg.changes import SET
 
 SCORECARD = "scorecard.json"
 TEST_EVIDENCE = "test-evidence.json"
@@ -9,7 +12,9 @@ STAGE_EVIDENCE = "stage-evidence"
 ACCEPTANCE_REPLAY = "acceptance-replay"
 REPLAY_PENDING = "PENDING"  # in the replay folder while a replay is not complete
 PACKAGES = "packages.txt"  # the pinned versions this run was built with; runs from task version 1 have none
-TASK_VERSION = 2  # raise it when what the model is asked or given changes: versions are never compared
+# It belongs to the tests in use (fg.changes). Raise it when what the model is asked or given changes: versions are never
+# compared.
+TASK_VERSION = SET["task_version"]
 REVIEW = "review.yaml"  # a person's decisions about one run; see docs/scoring.md
 
 _LEGACY_NAMES = {
@@ -33,8 +38,34 @@ def raw_meta(run_dir: Path) -> dict:
 
 
 def task_version(run_dir: Path) -> int:
-    """Which version of the task a run was given (runs saved before versions were recorded: 1)."""
-    return raw_meta(run_dir).get("task_version", 1)
+    """Which version of the task a run was given (runs saved before versions were recorded: 1). A run whose records are
+    lost counts as one that these tests score: it must show up as incomplete, not be left out."""
+    meta = raw_meta(run_dir)
+    return meta.get("task_version", 1 if meta.get("combo") else SET["scores"][0])
+
+
+class OtherTask(ValueError):
+    pass
+
+
+def _scored() -> str:
+    return f"the tests in use score task version {' and '.join(map(str, SET['scores']))}"
+
+
+def require_scored(run_dir: Path) -> None:
+    """Refuse a run of another task: its changes, tests and points are not those in use."""
+    if task_version(run_dir) not in SET["scores"]:
+        raise OtherTask(f"{run_dir} was made with task version {task_version(run_dir)}, but {_scored()}. Install the tests it "
+                        "was made with (docs/runbook.md)")
+
+
+def scored_runs(runs: list[Path]) -> list[Path]:
+    """The runs these tests can score. The others are named, so that nothing goes missing silently."""
+    other = [d for d in runs if task_version(d) not in SET["scores"]]
+    if other:
+        names = [f"{d.parent.name}/{d.name} (version {task_version(d)})" for d in other]
+        print(f"left out {len(names)} runs of another task, because {_scored()}: {', '.join(names)}", file=sys.stderr)
+    return [d for d in runs if d not in other]
 
 
 def package_pins(run_dir: Path) -> Path | None:

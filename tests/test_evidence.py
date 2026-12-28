@@ -301,3 +301,24 @@ def test_only_the_runs_of_this_batch_that_count_are_read(tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr(evidence, "collect", lambda d, c: seen.append(d) or {})
     assert evidence.batch(tmp_path / "runs", 1, name="b1") == 0 and seen == [good]
+
+
+def test_a_hard_change_is_replayed_beside_the_version_before(tmp_path, monkeypatch):
+    from fg.packages import RequirementsUnsatisfiable
+    asked = []
+
+    def packages(app, *a, previous=False, **k):
+        asked.append((app.name, previous))
+        if previous and len(asked) > 2:
+            raise RequirementsUnsatisfiable("no version of fastapi==99.0")
+        return ["-e", "OLD=1"] if previous else []
+    monkeypatch.setattr(evidence, "package_args", packages)
+    seen = _podman(monkeypatch, {"ok": True, "app_fault": False}, 0)
+    new, old = tmp_path / "new", tmp_path / "old"
+    evidence._replay_one(new, 2, "image-1", None, None, "x", old)
+    assert asked == [("new", False), ("old", True)] and seen[0][-2:] == ["--previous", "/previous"]
+    assert f"{old.resolve()}:/previous:ro" in seen[0] and "OLD=1" in seen[0]
+    evidence._replay_one(new, 2, "image-1", None, None, "x", old)
+    assert any("FG_PREVIOUS_BROKEN" in a and "fastapi==99.0" in a for a in seen[1])
+    evidence._replay_one(new, 2, "image-1", None, None, "x")
+    assert "--previous" not in seen[2]

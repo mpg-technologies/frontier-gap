@@ -97,6 +97,10 @@ Each pair then gets a verdict on delivery. The 95% margin (Welch) comes from the
 apart. One run, or runs with no spread at all, give no margin. The verdicts do not adjust for comparing many pairs at
 once, so expect about one false "different" in 20 pairs.
 
+The table "Rules the brief leaves open" shows how many runs follow each rule that a model has to ask about. Below it stand the
+runs that asked, were told, and still fail a check of that rule in the final code. That is a fact about the code, not about
+intent, and changes no points.
+
 ## Points
 
 The [scoring weights](../kit/scoring/points.yaml) specify points and expected test counts.
@@ -134,6 +138,18 @@ regression tracking once it passes. A never-completed feature loses change corre
 credit at introduction. Quality preservation uses endpoint drops without adjusting for feature growth.
 The current data provides no calibrated per-stage difficulty adjustment. Changes in these scores
 describe performance under this formula and cannot establish general model equivalence.
+
+## Tests with hard changes
+
+The numbers on this page are those of the public tests. Tests installed in `kit/local` can bring their own (see
+[the runbook](runbook.md)), and can mark change requests as hard:
+
+- `change_weights` in their `points.yaml` can count some changes more in change correctness. With `old_points`, a comparison
+  also shows each verdict with every change counted once, under the present and the earlier points, and says when a
+  verdict holds under only some of them.
+- The code before a hard change writes a database file, and the changed code must open it. If the older code cannot write it, the check counts
+  as failed and is listed as blocked, on the scorecard and under "Not verified", because the fault may be older than
+  the change. It is never also a regression.
 
 ## Collecting the missing 11 points
 

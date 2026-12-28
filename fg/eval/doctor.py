@@ -20,6 +20,7 @@ from fg.harness.adapters import ADAPTERS
 from fg.harness.containers import backend_proxy_env, build_network
 from fg.harness.session import Harness
 from fg.harness.types import ContainerSpec, RoundBudget, Session
+from fg.run_artifacts import TASK_VERSION
 
 DEEP_PROMPT = "Reply with one short sentence to confirm you are working."
 KEY_RUN = "doctor"  # the run id of the key check's and --deep's throwaway containers
@@ -366,7 +367,7 @@ def doctor(cfg: KitConfig, containers_factory: Callable[[], object], deep: bool 
     image_checks = _image_checks(connection, pod.ok, runner)
     private = has_private()
     checks = [first, pod, *image_checks,
-              Check("private kit", private, f"{shown(PRIVATE)} present" if private else f"{shown(PRIVATE)} missing",
+              Check("private kit", private, f"{shown(PRIVATE)} present, task version {TASK_VERSION}" if private else f"{shown(PRIVATE)} missing",
                     None if private else PRIVATE_MISSING)]
     combos = cfg.combos if combo is None else {combo: cfg.combos[combo]}
     for key, role in combos.items():

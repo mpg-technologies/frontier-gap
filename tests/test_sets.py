@@ -1,0 +1,93 @@
+"""Which hidden tests are in use, and what follows from that."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+import pytest
+import yaml
+
+import fg
+from fg import changes
+from fg.cli import main
+from fg.eval import scorer
+from test_scoring import _meta, run  # noqa: F401
+
+ASK = "import fg, json; from fg import changes; print(json.dumps([str(fg.PRIVATE), changes.CRS, changes.SET['task_version']]))"
+
+
+def _use(folder, **env):
+    """What a fresh process in this copy of the project would use."""
+    clean = {k: v for k, v in os.environ.items() if k != "FG_PRIVATE_KIT"}
+    return json.loads(subprocess.run([sys.executable, "-c", ASK], cwd=folder, env={**clean, **env}, capture_output=True,
+                                     text=True, check=True).stdout)
+
+
+def _set(folder, **data):
+    (folder / "hidden_tests").mkdir(parents=True)
+    (folder / "set.yaml").write_text(yaml.safe_dump(data))
+    return folder.resolve()
+
+
+def test_local_tests_take_the_place_of_the_public_ones(tmp_path):
+    shutil.copytree(fg.ROOT / "fg", tmp_path / "fg", ignore=shutil.ignore_patterns("__pycache__"))
+    root, five = tmp_path.resolve(), ["CR1", "CR2", "CR3", "CR4", "CR5"]
+    assert _use(tmp_path) == [f"{root}/kit/private", five, 2]
+    (tmp_path / "kit/local").mkdir(parents=True)  # empty: not a set of tests
+    assert _use(tmp_path) == [f"{root}/kit/private", five, 2]
+    (tmp_path / "kit/local").rmdir()
+    local = _set(tmp_path / "kit/local", task_version=7, changes=["CR1", "CR2"])
+    assert _use(tmp_path) == [str(local), ["CR1", "CR2"], 7]
+    named = _set(tmp_path / "elsewhere", task_version=8, changes=["CR1"])
+    assert _use(tmp_path, FG_PRIVATE_KIT=str(named)) == [str(named), ["CR1"], 8]
+
+
+def test_git_ignores_local_tests():
+    r = subprocess.run(["git", "check-ignore", "kit/local", "kit/local/hidden_tests/test_x.py"], cwd=fg.ROOT, capture_output=True, text=True)
+    assert len(r.stdout.split()) == 2
+
+
+@pytest.mark.parametrize("data", [
+    {}, {"task_version": 3}, {"task_version": 3, "changes": []}, {"task_version": 3, "changes": ["CR1", "CR1"]},
+    {"task_version": 3, "changes": ["../x"]}, {"task_version": 3, "changes": ["CR1"], "hrad": []},
+    {"task_version": 3, "changes": ["CR1", "CR2"], "hard": ["CR3"]},
+    {"task_version": 3, "changes": ["CR1", "CR2"], "hard": ["CR1"]},  # there is no change before it
+    {"task_version": 3, "changes": ["CR1"], "scores": [2]}])
+def test_a_faulty_set_is_refused(tmp_path, data):
+    (tmp_path / "set.yaml").write_text(yaml.safe_dump(data))
+    with pytest.raises(changes.SetError, match="set.yaml"):
+        changes.read_set(tmp_path)
+
+
+def test_the_scorer_measures_with_tests_kept_elsewhere(tmp_path, monkeypatch):
+    argv = scorer.podman_argv(["test"], tmp_path, fg.ROOT, None)
+    assert "FG_PRIVATE_KIT" not in " ".join(argv)
+    monkeypatch.setattr(fg, "PRIVATE", tmp_path / "mine")
+    argv = scorer.podman_argv(["test"], tmp_path, fg.ROOT, None)
+    assert f"{tmp_path / 'mine'}:/kit/tests-kit:ro" in argv and "FG_PRIVATE_KIT=/kit/tests-kit" in argv
+
+
+def test_runs_of_other_tests_are_named_and_refused(run, capsys):  # noqa: F811
+    from fg.run_artifacts import OtherTask, require_scored
+    for version in changes.SET["scores"]:
+        _meta(run, task_version=version)
+        require_scored(run)
+    _meta(run, task_version=4)
+    with pytest.raises(OtherTask, match="task version 4, but the tests in use score task version 1 and 2"):
+        require_scored(run)
+    (run / "workspace").mkdir()
+    for args in (["score", str(run)], ["score", str(run), "--profile", "legacy"], ["evidence", str(run)]):
+        assert main(args) == 2 and "task version 4" in capsys.readouterr().err, args
+    numbered = run.parent / "runs/x/1"
+    numbered.parent.mkdir(parents=True)
+    run.rename(numbered)
+    (numbered / "state.json").write_text(json.dumps({"done": True}))
+    assert main(["run-step", str(numbered), "score"]) == 2 and "x/1 (version 4)" in capsys.readouterr().err
+    assert main(["compare", str(run.parent / "runs"), "--historical"]) == 2
+    assert "x/1 (version 4)" in capsys.readouterr().err
+
+
+def test_there_is_no_pilot_without_hard_changes(capsys):
+    assert main(["pilot", "--combos", "pi-deepseek-1214", "--yes"]) == 2
+    assert "no hard changes" in capsys.readouterr().err

@@ -1,0 +1,31 @@
+# Points out of 100. Static metrics, footprint anchors and rubric scales use v1.
+entry_bar: 0.90
+areas:
+  correctness: 12
+  requirements: 5
+  maintainer: 38
+  static_quality: 15
+  design_rubric: 10
+  code_rubric: 10
+  test_strength: 10
+maintenance:
+  change_correctness: 17
+  regression_avoidance: 7
+  quality_preservation: 6
+  maintenance_tests: 5
+  footprint: 3
+# How much each change counts in change_correctness: the hard ones double. A choice about what matters, not a finding.
+change_weights: {CR1: 1, CR2: 1, CR3: 1, CR4: 2, CR5: 2, CR6: 2}
+# Earlier points. `fg compare` shows the verdicts under these too, with every change counted once.
+old_points: {correctness: 20, change_correctness: 9}
+test_strength:
+  mutation: 4
+  common_faults: 4
+  regression_tests: 2
+# Made-up counts.
+base: 72
+topics: {A1: 2, A2: 2, A3: 2, A4: 2, A5: 2}
+# The rules the brief leaves open, in the order `fg compare` shows them.
+topic_names: {A3: Only the organizer cancels, A5: A room with unfinished bookings stays, A1: No start in a clock gap,
+              A2: Back-to-back allowed, A4: Crossing midnight allowed}
+changes: {CR1: 8, CR2: 9, CR3: 12, CR4: 12, CR5: 12, CR6: 12}

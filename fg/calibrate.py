@@ -12,12 +12,13 @@ from pathlib import Path
 
 import yaml
 
-from fg import KIT, PRIVATE, ROOT
+from fg import PRIVATE, ROOT, kit_file
+from fg.changes import CRS, needs_previous
 from fg.eval.scorer import ISOLATED, _podman
 from fg.evidence import PROBE
 from fg.harness.images import image_tag
 from fg.run_artifacts import PACKAGES
-from fg.score import CRS
+from fg.validate import reference_at
 
 CASES = PRIVATE / "calibration"
 MIDDLEWARE = '''
@@ -38,9 +39,9 @@ if _os.geteuid() == 0 or _os.access("/kit", _os.R_OK) or _os.access("/kit", _os.
 
 
 def build(case: dict, folder: Path) -> Path:
-    """The reference implementation plus one case's tests."""
-    shutil.copytree(PRIVATE / "reference", folder, ignore=shutil.ignore_patterns(".fg-venv", "__pycache__"))
-    shutil.copy(KIT / "task" / PACKAGES, folder / "requirements.txt")  # also proves the image has every pinned version
+    """The reference after every change, plus one case's tests."""
+    reference_at(CRS, folder)
+    shutil.copy(kit_file(f"task/{PACKAGES}"), folder / "requirements.txt")  # also proves the image has every pinned version
     (folder / "tests").mkdir()
     for name in ("conftest.py", "helpers.py", *case["tests"]):
         shutil.copy(CASES / "tests" / name, folder / "tests" / name)
@@ -77,7 +78,7 @@ def faults() -> list[str]:
 
 
 def evidence_problem(result: dict, expect: dict, other: str = "caught") -> str | None:
-    """What differs from the 16 known outcomes. ``other``: what every fault not named in ``expect`` must be."""
+    """What differs from the known outcomes. ``other``: what every fault not named in ``expect`` must be."""
     seen, known = result["outcomes"], set(faults())
     problems = [*(f"{k} is {v}, expected {expect.get(k, other)}" for k, v in sorted(seen.items()) if v != expect.get(k, other)),
                 *(f"{k} not reported" for k in sorted(known - set(seen))),
@@ -101,7 +102,7 @@ def calibrate(connection: str | None = None, jobs: int = 4) -> int:
         def evidence(name):
             case = cases["evidence"][name]
             result = _run(connection, build(case, Path(tmp) / name), [f"{PROBE}:/probe:ro"],
-                          ["python", "/probe/worker.py", "CR5"])
+                          ["python", "/probe/worker.py", CRS[-1]])
             return evidence_problem(result, case.get("expect") or {}, case.get("expect_all", "caught"))
 
         def mutation(_):
@@ -111,9 +112,15 @@ def calibrate(connection: str | None = None, jobs: int = 4) -> int:
                                      for _ in range(cases["mutation"]["repeats"])])
 
         def acceptance(_):
+            previous, options = [], []
+            if needs_previous(CRS):
+                before = reference_at(CRS[:-1], Path(tmp) / "before")
+                shutil.copy(kit_file(f"task/{PACKAGES}"), before / "requirements.txt")
+                previous, options = [f"{before.resolve()}:/previous:ro"], ["--previous", "/previous"]
             r = _run(connection, build(cases["mutation"], Path(tmp) / "acceptance"),
-                     [*KIT_MOUNTS, f"{PRIVATE}/hidden_tests:/kit/hidden:ro"],
-                     ["python", "-m", "fg", "test", "/snapshot", "--tests", "/kit/hidden", "--crs", ",".join(CRS)], ISOLATED)
+                     [*KIT_MOUNTS, f"{PRIVATE}/hidden_tests:/kit/hidden:ro", *previous],
+                     ["python", "-m", "fg", "test", "/snapshot", "--tests", "/kit/hidden", "--crs", ",".join(CRS), *options],
+                     ISOLATED)
             return None if r["total"] and r["passed"] == r["total"] else \
                 f"the correct app passes {r['passed']}/{r['total']}: {', '.join(r['failed'][:5]) or r.get('startup_error')}"
 

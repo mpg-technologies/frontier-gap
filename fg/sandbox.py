@@ -55,6 +55,7 @@ def start() -> None:
     os.chmod(SEALED, 0o700)
     Path(HOME).mkdir(exist_ok=True)
     give(Path(HOME))
-    cache = os.environ.get("UV_CACHE_DIR")
-    if cache and Path(cache).is_dir():
-        give(Path(cache))
+    for name in ("UV_CACHE_DIR", "FG_PREVIOUS_CACHE"):
+        cache = os.environ.get(name)
+        if cache and Path(cache).is_dir():
+            give(Path(cache))

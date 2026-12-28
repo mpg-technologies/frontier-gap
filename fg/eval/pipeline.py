@@ -1,4 +1,4 @@
-"""One run of the stage 2 pipeline (design → build → score-build → CR1…CR5 → review → review-final → score), resumable.
+"""One run of the stage 2 pipeline (design → build → score-build → change requests → review → review-final → score), resumable.
 
 Each step records itself in ``state.json`` (written atomically). A step that drives a session keeps its turn-loop
 state there (harness session id, rounds, the message to send next), so a resumed run starts a new container on

@@ -80,6 +80,8 @@ def podman_argv(fg_args: list[str], run_dir: Path, kit_root: Path, connection: s
         i = args.index("--out") + 1
         args[i] = f"/kit/out/{Path(args[i]).name}"
     mounts = [x for d in KIT_MOUNTS for x in ("-v", f"{Path(kit_root) / d}:/kit/{d}:ro")]
+    if not fg.PRIVATE.is_relative_to(fg.KIT):  # tests kept elsewhere: the container must measure with the same ones
+        mounts += ["-v", f"{fg.PRIVATE}:/kit/tests-kit:ro", "-e", "FG_PRIVATE_KIT=/kit/tests-kit"]
     return [*_podman(connection), "run", "--rm", *(["--name", name] if name else []),
             "--memory", "4g", "--cpus", "2", "-e", "UV_CACHE_DIR=/tmp/uv", *ISOLATED, *_network_args(network),
             *(["-e", f"UV_OVERRIDE={PINS}", "-v", f"{pins}:{PINS}:ro"] if pins else []),

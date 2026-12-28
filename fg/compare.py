@@ -163,6 +163,15 @@ def _reply_limits(cards):
     return lines + (["", *notes] if notes else [])
 
 
+def shareable(card):
+    """The card with counts instead of the names of hidden tests and faults: a report must not give private tests away."""
+    count = {"blocked": lambda b: {cr: len(names) for cr, names in b.items()}, "unmeasured": len}
+    card = {k: count[k](v) if k in count and v is not None else v for k, v in card.items()}
+    if card.get("stages"):
+        card["stages"] = {cr: {k: len(v) if k == "blocked" else v for k, v in s.items()} for cr, s in card["stages"].items()}
+    return card
+
+
 def comparison(cards):
     if not cards or len({c["profile"] for c in cards}) != 1:
         raise ValueError("choose one scoring profile")
@@ -286,7 +295,7 @@ def comparison(cards):
         if c.get("unrecorded_images"):
             imageless[", ".join(c["unrecorded_images"])].append(f"{c['combo']} run {c['run']}")
     unverified += [f"- image not recorded for {names}: {', '.join(runs_)}" for names, runs_ in imageless.items()]
-    blocked = [f"{c['combo']} run {c['run']} ({cr}: {', '.join(tests)})" for c in counted
+    blocked = [f"{c['combo']} run {c['run']} ({cr}: {len(tests)})" for c in counted
                for cr, tests in (c.get("blocked") or {}).items()]
     if unverified or blocked:
         lines += ["", "## Not verified"]
@@ -295,7 +304,7 @@ def comparison(cards):
                   "scorer image. That alone does not exclude a run.", "", *unverified]
     if blocked:
         lines += ["", "Blocked checks count as failed, but the fault may be older than the change: the version before it could not",
-                  "create the data they need.", "", f"- Blocked checks: {'; '.join(blocked)}"]
+                  "create the data they need.", "", f"- Blocked checks: {'; '.join(blocked)}. Their names are in each run's scorecard.json."]
     lines += ["", "## Mean area scores", "",
               "| Combination | Correctness | Requirements | Maintenance | Static | Design | Code | Tests |",
               "|---|---:|---:|---:|---:|---:|---:|---:|", *detail, "", "## Individual attempts", "",

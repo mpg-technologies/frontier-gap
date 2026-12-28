@@ -60,12 +60,21 @@ def test_a_faulty_set_is_refused(tmp_path, data):
         changes.read_set(tmp_path)
 
 
-def test_the_scorer_measures_with_tests_kept_elsewhere(tmp_path, monkeypatch):
-    argv = scorer.podman_argv(["test"], tmp_path, fg.ROOT, None)
-    assert "FG_PRIVATE_KIT" not in " ".join(argv)
-    monkeypatch.setattr(fg, "PRIVATE", tmp_path / "mine")
-    argv = scorer.podman_argv(["test"], tmp_path, fg.ROOT, None)
-    assert f"{tmp_path / 'mine'}:/kit/tests-kit:ro" in argv and "FG_PRIVATE_KIT=/kit/tests-kit" in argv
+@pytest.mark.parametrize("where", ["kit/private", "elsewhere"])
+def test_every_scorer_container_is_told_which_tests_to_use(tmp_path, monkeypatch, where):
+    """Also for kit/private: the container sees the whole kit, and would choose kit/local if there is one."""
+    from fg import calibrate, evidence
+    tests, ran = tmp_path / where, []
+    for module in (fg, evidence, calibrate):
+        monkeypatch.setattr(module, "PRIVATE", tests)
+    ok = {"ok": True, "app_fault": False}
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: ran.append(cmd) or subprocess.CompletedProcess(cmd, 0, json.dumps(ok), ""))
+    monkeypatch.setattr(evidence, "package_args", lambda *a, **kw: [])
+    evidence._replay_one(tmp_path, 1, "image", None, None, "x/1")
+    calibrate._run(None, tmp_path, calibrate.KIT_MOUNTS, ["python"])
+    for argv in (scorer.podman_argv(["test"], tmp_path, fg.ROOT, None), *ran):
+        assert f"{tests}:/kit/tests-kit:ro" in argv and "FG_PRIVATE_KIT=/kit/tests-kit" in argv
+    assert len(ran) == 2
 
 
 def test_runs_of_other_tests_are_named_and_refused(run, capsys):  # noqa: F811
@@ -83,7 +92,7 @@ def test_runs_of_other_tests_are_named_and_refused(run, capsys):  # noqa: F811
     numbered.parent.mkdir(parents=True)
     run.rename(numbered)
     (numbered / "state.json").write_text(json.dumps({"done": True}))
-    assert main(["run-step", str(numbered), "score"]) == 2 and "x/1 (version 4)" in capsys.readouterr().err
+    assert main(["run-step", str(numbered), "score"]) == 2 and "task version 4" in capsys.readouterr().err
     assert main(["compare", str(run.parent / "runs"), "--historical"]) == 2
     assert "x/1 (version 4)" in capsys.readouterr().err
 
@@ -91,3 +100,30 @@ def test_runs_of_other_tests_are_named_and_refused(run, capsys):  # noqa: F811
 def test_there_is_no_pilot_without_hard_changes(capsys):
     assert main(["pilot", "--combos", "pi-deepseek-1214", "--yes"]) == 2
     assert "no hard changes" in capsys.readouterr().err
+
+
+def test_only_a_run_of_this_task_goes_on(tmp_path):
+    """Version 1 can be scored with these tests, but a session paid for now would mix two tasks in one run."""
+    from fg.run_artifacts import OtherTask, require_current
+    run_dir = tmp_path / "x/1"
+    run_dir.mkdir(parents=True)
+    require_current(run_dir)  # stopped before the first session
+    for meta, match in (({"combo": "x"}, "version 1"), ({"task_version": 4}, "version 4"), ({}, None), ({"task_version": 2}, None)):
+        (run_dir / "meta.yaml").write_text(yaml.safe_dump(meta))
+        if match:
+            with pytest.raises(OtherTask, match=match):
+                require_current(run_dir)
+        else:
+            require_current(run_dir)
+    (run_dir / "meta.yaml").unlink()
+    (run_dir / "work/main").mkdir(parents=True)
+    (run_dir / "work/main/brief.md").write_text("the task")
+    with pytest.raises(OtherTask, match="unknown task version"):  # its records are lost
+        require_current(run_dir)
+
+
+def test_a_shared_comparison_names_no_test_or_fault():
+    from fg.compare import shareable
+    card = {"total": 1, "unmeasured": ["fault_a"], "blocked": {"CR2": ["test_b"]}, "stages": {"CR2": {"passed": 1, "blocked": ["test_b"]}}}
+    assert shareable(card) == {"total": 1, "unmeasured": 1, "blocked": {"CR2": 1}, "stages": {"CR2": {"passed": 1, "blocked": 1}}}
+    assert card["blocked"] == {"CR2": ["test_b"]}  # the scorecard keeps them

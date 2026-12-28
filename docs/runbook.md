@@ -190,11 +190,12 @@ the same for one command. The folder looks like `kit/private`, and may add:
 - `pilot/`: the notes a pilot session gets.
 
 Runs made with other tests are never scored or compared together: the commands name them and leave them out. The brief, the
-answers and the change requests are sent to the models' providers; the hidden tests and the reference are not.
+answers and the change requests are sent to the models' providers. The hidden tests never are, and the reference only in a
+pilot (below). Reports of `fg compare` give counts, not the names of hidden tests; the names stay in the run folders.
 
 **Trying hard changes first.** `fg pilot` asks whether each hard change is neither trivial nor impossible, before a full run is
 paid for. The public tests have none. Each session starts from the reference as it stands before one change, so a weak first
-build does not matter:
+build does not matter. **The model's provider therefore receives that part of the reference solution.**
 
 ```bash
 uv run python -m fg pilot --combos claude-opus,pi-deepseek-1214,pi-mistral-5-flash

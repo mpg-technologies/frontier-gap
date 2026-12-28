@@ -14,7 +14,7 @@ import yaml
 
 from fg import PRIVATE, ROOT, kit_file
 from fg.changes import CRS, needs_previous
-from fg.eval.scorer import ISOLATED, _podman
+from fg.eval.scorer import ISOLATED, _podman, tests_in_use
 from fg.evidence import PROBE
 from fg.harness.images import image_tag
 from fg.run_artifacts import PACKAGES
@@ -60,7 +60,7 @@ def build(case: dict, folder: Path) -> Path:
 def _run(connection, app: Path, mounts: list[str], command: list[str], options=(), ok=(0,)) -> dict:
     volumes = [x for m in (f"{app.resolve()}:/snapshot:ro", *mounts) for x in ("-v", m)]
     proc = subprocess.run([*_podman(connection), "run", "--rm", "--network", "none", "--memory", "2g", "--cpus", "2",
-                           *options, *volumes, image_tag("evidence"), *command], capture_output=True, text=True, timeout=1200)
+                           *tests_in_use(), *options, *volumes, image_tag("evidence"), *command], capture_output=True, text=True, timeout=1200)
     if proc.returncode not in ok:
         raise RuntimeError(proc.stderr[-600:] or f"exit {proc.returncode}")
     return json.loads(proc.stdout)
@@ -118,16 +118,16 @@ def calibrate(connection: str | None = None, jobs: int = 4) -> int:
                 shutil.copy(kit_file(f"task/{PACKAGES}"), before / "requirements.txt")
                 previous, options = [f"{before.resolve()}:/previous:ro"], ["--previous", "/previous"]
             r = _run(connection, build(cases["mutation"], Path(tmp) / "acceptance"),
-                     [*KIT_MOUNTS, f"{PRIVATE}/hidden_tests:/kit/hidden:ro", *previous],
-                     ["python", "-m", "fg", "test", "/snapshot", "--tests", "/kit/hidden", "--crs", ",".join(CRS), *options],
+                     [*KIT_MOUNTS, *previous],
+                     ["python", "-m", "fg", "test", "/snapshot", "--crs", ",".join(CRS), *options],
                      ISOLATED)
             return None if r["total"] and r["passed"] == r["total"] else \
                 f"the correct app passes {r['passed']}/{r['total']}: {', '.join(r['failed'][:5]) or r.get('startup_error')}"
 
         def broken(_):
             r = _run(connection, build({**cases["mutation"], "sealed": False, "broken": True}, Path(tmp) / "broken"),
-                     [*KIT_MOUNTS, f"{PRIVATE}/hidden_tests:/kit/hidden:ro"],
-                     ["python", "-m", "fg", "test", "/snapshot", "--tests", "/kit/hidden"], ISOLATED, ok=(0, 1))
+                     KIT_MOUNTS,
+                     ["python", "-m", "fg", "test", "/snapshot"], ISOLATED, ok=(0, 1))
             return None if r["app_fault"] else f"an app that cannot start is reported as: {r.get('startup_error') or 'working'}"
 
         def check(job):

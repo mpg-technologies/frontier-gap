@@ -85,14 +85,14 @@ def test_old_points_also_restore_base_correctness(run):
     assert card["alternatives"]["old_equal"] == round(100 - .20 * lost, 1)
 
 
-def test_a_blocked_check_counts_as_failed_and_is_named(run):
+def test_a_blocked_check_counts_as_failed_and_is_reported(run):
     _evidence(run)
     assert score(run)["blocked"] == {} and "Blocked checks" not in comparison([score(run)])
     _fail(run, "CR4", blocked=True)
     card = score(run)
     assert card["blocked"] == {"CR4": ["CR4-0"]} and card["stages"]["CR4"]["passed"] == 0
     line = next(row for row in comparison([card]).split("## Not verified")[1].splitlines() if row.startswith("- Blocked checks:"))
-    assert "(CR4: CR4-0)" in line and card["combo"] in line
+    assert "(CR4: 1)" in line and "CR4-0" not in line and card["combo"] in line
 
 
 def test_the_report_says_when_a_verdict_depends_on_the_weights(run):

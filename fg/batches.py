@@ -11,7 +11,7 @@ from statistics import mean
 
 import yaml
 
-from fg.run_artifacts import ACCEPTANCE_REPLAY, REPLAY_PENDING, SCORECARD, TASK_VERSION, saved_artifact
+from fg.run_artifacts import ACCEPTANCE_REPLAY, REPLAY_PENDING, SCORECARD, TASK_VERSION, OtherTask, require_current, saved_artifact
 from fg.validity import invalid_reason, rejected
 
 EARLIER = "earlier"
@@ -58,6 +58,20 @@ def load(runs: Path) -> list[dict]:
     """Every recorded batch, oldest first."""
     found = [json.loads(p.read_text()) for p in (runs / ".batches").glob("*.json")]
     return sorted(found, key=lambda b: (b["created"], b["name"]))
+
+
+def require_task(runs: Path, name: str) -> None:
+    """Refuse to add runs to a batch of another task: its record and every run that counts must be of the version in use."""
+    batch = next((b for b in load(runs) if b["name"] == name), None)
+    if batch and batch["task"] != TASK_VERSION:
+        raise BatchError(f"batch {name} was started on task version {batch['task']}; the kit is now on {TASK_VERSION}. "
+                         "Start a new batch with --new")
+    for d in (d for combo in runs.glob("[!.]*") for d in _run_dirs(combo)):
+        if batch_of(d) == name and not rejected(d) and invalid_reason(d) is None:
+            try:
+                require_current(d)
+            except OtherTask as e:
+                raise BatchError(f"batch {name}: {e}") from e
 
 
 def missing(runs: Path, batch: dict) -> dict[str, int]:
@@ -129,9 +143,8 @@ def _choose(runs: Path, known: set[str], combos: list[str], count: int | None, r
         if not candidates:
             raise BatchError(f"no batch named {resume}" if resume else "no batch to resume")
         batch = candidates[-1]
-        if batch["task"] != TASK_VERSION and any(missing(runs, batch).values()):
-            raise BatchError(f"batch {batch['name']} was started on task version {batch['task']}; the kit is now on "
-                             f"{TASK_VERSION}. Start a new batch with --new")
+        if any(missing(runs, batch).values()):
+            require_task(runs, batch["name"])
         if setups is not None and any(missing(runs, batch).values()):
             other = [c for c in batch["combos"] if (batch.get("setups") or {}).get(c) != setups.get(c)]
             if other:

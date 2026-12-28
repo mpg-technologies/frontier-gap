@@ -21,7 +21,7 @@ import yaml
 
 from fg import PRIVATE, ROOT, __version__
 from fg.batches import BatchError, _ask, _run_dirs
-from fg.changes import CRS, HARD
+from fg.changes import CRS, HARD, SET
 from fg.eval import pipeline, steps
 from fg.eval.scorer import ScorerUnavailable, scorer_image
 from fg.eval.setup import setup
@@ -71,7 +71,7 @@ def prepare(run_dir: Path, combo: str, cr: str) -> None:
 
 def digest(changes: list[str]) -> str:
     """Of everything that decides what an attempt is given and how it is judged."""
-    h = hashlib.sha256(",".join(changes).encode())
+    h = hashlib.sha256(json.dumps([changes, SET], sort_keys=True).encode())
     folders = [REFERENCE, LATER, HIDDEN_TESTS, NOTES, steps.CHANGES]
     files = [p for f in folders for p in sorted(f.rglob("*")) if p.suffix in INPUTS and not {"__pycache__", ".fg-venv"} & set(p.parts)]
     files += [*(steps.task_file(n) for n in ("contract.md", "maintainer-prompt.md", PACKAGES)), CONFIG,
@@ -164,7 +164,8 @@ def _describe(runs: Path, cfg, order: list, title: str, left: dict[str, int]) ->
                                                      if past else "cost unknown (no saved runs)"))
     limits = [f"cost limits add up to ${limit:.2f}"] if limit else []
     limits += [f"no cost limit for {', '.join(uncapped)}"] if uncapped else []
-    lines += [f"  Total: {sum(left.values())} sessions; {'; '.join(limits)}",
+    lines += ["  Each session is given the reference solution as it stands before its change, and sends it to the model's provider.",
+              f"  Total: {sum(left.values())} sessions; {'; '.join(limits)}",
               "  A limit is checked after each reply, so a session can pass it a little. Attempts lost to a fault are repeated and cost extra."]
     return "\n".join(lines)
 

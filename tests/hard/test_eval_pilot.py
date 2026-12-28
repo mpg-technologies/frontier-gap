@@ -200,6 +200,7 @@ def test_it_shows_the_cost_and_asks_first(lab, capsys):
     m = lab()
     assert m.open(yes=False, ask=lambda q: False) is None
     shown = capsys.readouterr().err
+    assert "reference solution" in shown and "provider" in shown
     assert "27 sessions" in shown and "$216.00" in shown and "at most" not in shown and m.sessions == 0
     assert not list(m.runs.glob(".pilot/*"))
     with pytest.raises(BatchError, match="nobody to confirm"):
@@ -312,6 +313,12 @@ def test_only_real_inputs_count_for_continuing(tmp_path, monkeypatch):
     (tmp_path / "notes/.DS_Store").write_bytes(b"x")
     assert pilot.digest(["CR4"]) == before
     (tmp_path / "notes/design.md").write_text("other")
+    assert pilot.digest(["CR4"]) != before
+
+
+def test_another_order_of_changes_is_another_pilot(monkeypatch):
+    before = pilot.digest(["CR4"])
+    monkeypatch.setattr(pilot, "SET", {**pilot.SET, "changes": ["CR2", "CR1", *pilot.SET["changes"][2:]]})
     assert pilot.digest(["CR4"]) != before
 
 

@@ -58,6 +58,7 @@ KIT_MOUNTS = ("fg", "kit")
 ISOLATED = ["--security-opt", "no-new-privileges", "-e", "FG_AGENT_UID=1000"]
 PINS = "/pins.txt"
 _EGRESS = "http://egress:8888"
+TESTS = "/kit/tests-kit"
 _LOCAL = "localhost,127.0.0.1,::1"  # the hidden tests talk to the app here, never through the proxy
 SCORE_PROXY_ENV = {"HTTP_PROXY": _EGRESS, "HTTPS_PROXY": _EGRESS, "NO_PROXY": _LOCAL,
                    "http_proxy": _EGRESS, "https_proxy": _EGRESS, "no_proxy": _LOCAL}
@@ -71,6 +72,11 @@ def _network_args(network: str | None) -> list[str]:
     return ["--network", network, *(x for k, v in SCORE_PROXY_ENV.items() for x in ("-e", f"{k}={v}"))]
 
 
+def tests_in_use() -> list[str]:
+    """Podman options that make the container measure with the tests this process uses, wherever they are."""
+    return ["-v", f"{fg.PRIVATE}:{TESTS}:ro", "-e", f"FG_PRIVATE_KIT={TESTS}"]
+
+
 def podman_argv(fg_args: list[str], run_dir: Path, kit_root: Path, connection: str | None,
                 name: str | None = None, network: str | None = None, out: Path | None = None) -> list[str]:
     """The run folder is read-only; ``out`` receives the result. Callers write paths in it as /run/..."""
@@ -80,8 +86,7 @@ def podman_argv(fg_args: list[str], run_dir: Path, kit_root: Path, connection: s
         i = args.index("--out") + 1
         args[i] = f"/kit/out/{Path(args[i]).name}"
     mounts = [x for d in KIT_MOUNTS for x in ("-v", f"{Path(kit_root) / d}:/kit/{d}:ro")]
-    if not fg.PRIVATE.is_relative_to(fg.KIT):  # tests kept elsewhere: the container must measure with the same ones
-        mounts += ["-v", f"{fg.PRIVATE}:/kit/tests-kit:ro", "-e", "FG_PRIVATE_KIT=/kit/tests-kit"]
+    mounts += tests_in_use()
     return [*_podman(connection), "run", "--rm", *(["--name", name] if name else []),
             "--memory", "4g", "--cpus", "2", "-e", "UV_CACHE_DIR=/tmp/uv", *ISOLATED, *_network_args(network),
             *(["-e", f"UV_OVERRIDE={PINS}", "-v", f"{pins}:{PINS}:ro"] if pins else []),

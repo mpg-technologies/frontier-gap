@@ -68,6 +68,18 @@ def scored_runs(runs: list[Path]) -> list[Path]:
     return [d for d in runs if d not in other]
 
 
+def require_current(run_dir: Path) -> None:
+    """Refuse to go on with a run that was started on another task. Scoring may accept older versions; a paid session may not."""
+    meta = raw_meta(run_dir)
+    given = meta.get("task_version", 1 if meta.get("combo") else None)
+    if given is None and not any(Path(run_dir).glob("work/*/brief.md")) and not (Path(run_dir) / "workspace").exists():
+        return  # nothing was given to a model yet
+    if given != TASK_VERSION:
+        raise OtherTask(f"{Path(run_dir).parent.name}/{Path(run_dir).name} was started on "
+                        f"{'an unknown task version' if given is None else f'task version {given}'}, and the tests in use are for "
+                        f"version {TASK_VERSION}: it cannot go on with them")
+
+
 def package_pins(run_dir: Path) -> Path | None:
     """The run's pinned versions, or None for a run whose model chose its own."""
     path = Path(run_dir) / PACKAGES

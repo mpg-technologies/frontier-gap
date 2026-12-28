@@ -19,7 +19,11 @@ The task given to models has its own version, `TASK_VERSION`. Runs from differen
 
 ### Changed
 
-- `fg run`, `fg run-step`, `fg score`, `fg evidence` and `fg compare` refuse or leave out runs made with other tests, and name them.
+- `fg score`, `fg evidence` and `fg compare` refuse or leave out runs made with tests other than those in use, and name them.
+- `fg run` and `fg run-step` go on only with runs of the current task version. An unfinished version 1 run can no longer be
+  continued as version 2, and `fg run --batch` adds nothing to a batch of another version. Measuring again is still possible.
+- Scorecards have two new fields, `blocked` and `topics`. Reports of `fg compare` give the number of checks that could not be
+  measured, not their names.
 
 ## [0.4.0] - 2026-12-28
 

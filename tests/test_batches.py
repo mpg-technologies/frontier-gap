@@ -137,6 +137,26 @@ def test_run_fills_only_its_batch(runs):  # noqa: F811
     assert cli.main(["run", "--combo", "claude-opus", "--batch", "b1", "--runs", "3"]) == 0 and calls == []
 
 
+@pytest.mark.parametrize("where", ["record", "finished run", "unfinished run"])
+def test_run_adds_nothing_to_a_batch_of_another_task(runs, capsys, where):  # noqa: F811
+    root, calls = runs
+    (root / ".batches").mkdir(parents=True)
+    (root / ".batches/b1.json").write_text(json.dumps({"name": "b1", "combos": ["claude-opus"], "runs": 3, "created": "2026",
+                                                       "task": 99 if where == "record" else batches.TASK_VERSION}))
+    if where != "record":
+        add(root, "claude-opus", 1, "b1", done=where == "finished run", task_version=99)
+    assert cli.main(["run", "--combo", "claude-opus", "--batch", "b1", "--runs", "3"]) == 2
+    assert calls == [] and "task version 99" in capsys.readouterr().err
+
+
+def test_an_unfinished_run_of_another_task_is_left_as_it_is(runs, capsys):  # noqa: F811
+    root, calls = runs
+    add(root, "claude-opus", 1, done=False, task_version=99)
+    assert cli.main(["run", "--combo", "claude-opus", "--runs", "1"]) == 0
+    assert [n for _, n, _ in calls] == [2] and "claude-opus/1 was started on task version 99" in capsys.readouterr().err
+    assert cli.main(["run-step", str(root / "claude-opus/1"), "CR1"]) == 2 and len(calls) == 1
+
+
 STUB = """#!/bin/bash
 # stands in for uv: batch bookkeeping is real, everything that costs money or needs containers is not
 shift 5

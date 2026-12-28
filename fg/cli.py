@@ -185,13 +185,13 @@ def _cmd_batch(a) -> int:
 
 
 def _cmd_run(a) -> int:
-    from fg.batches import progress
+    from fg.batches import BatchError, progress, require_task
     from fg.eval import pipeline
     from fg.eval.config import ConfigError, load_config, read_env
     from fg.eval.doctor import format_checks, free_checks, harness_available, harness_fix
     from fg.eval.scorer import ScorerUnavailable
     from fg.harness.containers import PodmanUnavailable
-    from fg.run_artifacts import scored_runs
+    from fg.run_artifacts import OtherTask, require_current
     from fg.validity import invalid_reason
     try:
         cfg = load_config()
@@ -207,11 +207,20 @@ def _cmd_run(a) -> int:
     combo_dir = pipeline.RUNS / a.combo
     new = a.runs
     if a.batch:
+        try:
+            require_task(pipeline.RUNS, a.batch)
+        except BatchError as e:
+            return _err(str(e))
         done, resume = progress(pipeline.RUNS, a.batch, a.combo)
         new = max(0, a.runs - done - len(resume))
     else:
-        resume = pipeline.unfinished_runs(combo_dir)
-    resume = scored_runs(resume)
+        resume = []
+        for d in pipeline.unfinished_runs(combo_dir):
+            try:
+                require_current(d)
+                resume.append(d)
+            except OtherTask as e:
+                print(f"left as it is: {e}", file=sys.stderr)
     if a.from_step and not a.force:
         for d in resume:
             msg = _refusal(d, pipeline.load_state(d), a.from_step)
@@ -263,14 +272,16 @@ def _cmd_run_step(a) -> int:
     from fg.eval.config import ConfigError, load_config
     from fg.eval.scorer import ScorerUnavailable
     from fg.harness.containers import PodmanUnavailable
-    from fg.run_artifacts import scored_runs
+    from fg.run_artifacts import OtherTask, require_current, require_scored
     run_dir = Path(a.run_dir).resolve()
     if a.step not in pipeline.STEPS:
         return _err(f"unknown step {a.step!r}; expected one of {', '.join(pipeline.STEPS)}")
     if not run_dir.name.isdigit():
         return _err(f"{run_dir} is not a run directory (expected runs/<combo>/<n>)")
-    if not scored_runs([run_dir]):
-        return 2
+    try:  # measuring again is free and may be done for every version these tests can score
+        (require_scored if a.step in ("score-build", "score") else require_current)(run_dir)
+    except OtherTask as e:
+        return _err(str(e))
     state = pipeline.load_state(run_dir)
     msg = None if a.force else _refusal(run_dir, state, a.step)
     if msg:
@@ -468,7 +479,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if a.cmd == "compare":
         from fg.batches import batch_of, finished_runs
-        from fg.compare import comparison
+        from fg.compare import comparison, shareable
         from fg.run_artifacts import scored_runs, task_version
         from fg.scoring import score
         if any(p and Path(p).resolve().name == "card.json" for p in (a.out, a.json)):
@@ -500,7 +511,7 @@ def main(argv: list[str] | None = None) -> int:
             return _err("no finished runs found")
         md = comparison(cards)
         if a.json:
-            Path(a.json).write_text(json.dumps(cards, indent=2) + "\n")
+            Path(a.json).write_text(json.dumps([shareable(c) for c in cards], indent=2) + "\n")
         if a.out:
             Path(a.out).write_text(md)
         print(md)

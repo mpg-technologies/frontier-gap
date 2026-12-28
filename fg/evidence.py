@@ -8,7 +8,7 @@ from pathlib import Path
 
 from fg import PRIVATE
 from fg.changes import CRS, needs_previous
-from fg.eval.scorer import ISOLATED, _podman
+from fg.eval.scorer import ISOLATED, _podman, tests_in_use
 from fg.eval.steps import _export
 from fg.harness.images import image_tag
 from fg.packages import RequirementsUnsatisfiable, package_args
@@ -210,8 +210,8 @@ def _replay_one(app, crs, image, connection, pins, where, previous=None):
     cmd = [*_podman(connection), "run", "--rm", "--network", "none", "--memory", "2g", "--cpus", "2",
            *ISOLATED, "-v", f"{app.resolve()}:/snapshot:ro",
            "-v", f"{Path(__file__).parent.resolve()}:/kit/fg:ro",
-           "-v", f"{PRIVATE}/hidden_tests:/kit/hidden:ro", *packages, *old, image, "python", "-m", "fg", "test",
-           "/snapshot", "--tests", "/kit/hidden", "--crs", ",".join(CRS[:crs]), *(["--previous", "/previous"] if previous else [])]
+           *tests_in_use(), *packages, *old, image, "python", "-m", "fg", "test",
+           "/snapshot", "--crs", ",".join(CRS[:crs]), *(["--previous", "/previous"] if previous else [])]
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1500)  # two tries of the suite's own limit
     try:
         record = json.loads(proc.stdout) if proc.returncode in (0, 1) else None

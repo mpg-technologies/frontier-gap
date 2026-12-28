@@ -130,7 +130,7 @@ def test_cost_over_budget_stops_mid_stream(tmp_path):
         return [{"line": {"type": "session", "id": "sid-p"}},
                 {"line": pi_lines("one", 1.0, "sid-p")[2]}, {"sleep": 0.2},
                 {"line": pi_lines("two", 2.0, "sid-p")[2]}, {"sleep": 10},
-                {"line": pi_lines("three", 3.0, "sid-p")[2]}, {"line": {"type": "agent_end"}}]
+                {"line": pi_lines("three", 3.0, "sid-p")[2]}, {"line": {"type": "agent_settled"}}]
     fake, h, s = setup(tmp_path, "pi", script)
     t0 = time.time()
     res, _ = run(h, s, budget=RoundBudget(deadline=None, max_cost_usd=1.5))
@@ -258,3 +258,15 @@ def test_items_are_json_serialisable(tmp_path):
     fake, h, s = setup(tmp_path, "claude-code", lambda *a: lines(claude_lines("DONE", 0.1, "sid-c", TOOLS)))
     res, _ = run(h, s)
     json.dumps(res.items)
+
+
+def test_pi_is_left_to_retry_after_a_failed_request(tmp_path):
+    """Pi ends the failed attempt with ``agent_end`` and goes on: only ``agent_settled`` ends the round."""
+    failed = {"type": "message_end", "message": {"role": "assistant", "content": [], "stopReason": "error",
+                                                 "errorMessage": "429: rate limited", "usage": {"cost": {"total": 0}}}}
+    first, *rest = pi_lines("DONE", 0.1, "sid-p")
+    fake, h, s = setup(tmp_path, "pi", lambda *a: [{"line": first}, {"line": failed}, {"line": {"type": "agent_end"}},
+                                                   {"sleep": 0.3}, *lines(rest)])
+    res, _ = run(h, s)
+    assert (res.status, res.final_text, res.error) == ("ok", "DONE", None)
+    assert any(i["type"] == "error" and "429" in i["data"]["message"] for i in res.items)

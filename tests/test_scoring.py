@@ -427,3 +427,60 @@ def test_a_finished_run_without_its_records_is_named_as_incomplete(run, capsys, 
     assert main(["compare", str(root), "--historical"]) == 1
     out = capsys.readouterr().out
     assert "- other run 1 (incomplete): missing" in out and "- x run 2 (incomplete): missing" in out
+
+
+def _setup(harness="pi 1", limit=131072, most=3):
+    return {"harness": harness, "model": "m", "provider": "p", "reply_limit": limit,
+            "continue": {"message": "go on", "most": most}}
+
+
+def _with(cards, combo, setup):
+    return [dict(c, setup=setup) if c["combo"] == combo else c for c in cards]
+
+
+@pytest.mark.parametrize("x,y,refused", [
+    (_setup(), _setup(limit=393216), None),  # each model has its own limit
+    (_setup(), _setup("claude-code 2"), None),
+    (_setup(), _setup("pi 2"), "harness"),
+    (_setup(), _setup(most=4), "continue"), (_setup(), None, "setup")])
+def test_comparison_refuses_combinations_run_under_other_rules(run, x, y, refused):
+    _evidence(run)
+    cards = _with(_with(_cards(score(run), x=[88, 89], y=[80, 81]), "x", x), "y", y)
+    if refused is None:
+        assert "| x vs y |" in comparison(cards)
+        return
+    with pytest.raises(ValueError, match=refused):
+        comparison(cards)
+
+
+def test_comparison_refuses_one_combination_with_two_limits(run):
+    _evidence(run)
+    a, b = _cards(score(run), x=[88, 89])
+    with pytest.raises(ValueError, match="reply_limit"):
+        comparison([dict(a, setup=_setup()), dict(b, setup=_setup(limit=32000))])
+
+
+def _reply(**kw):
+    return {"limit": 131072, "cut": 0, "continued": 0, "ended": "end", "minutes": 5.0, "over_minutes": 0,
+            "over_usd": 0, **kw}
+
+
+def test_comparison_reports_reply_limits_and_cut_offs(run):
+    _evidence(run)
+    a, b = (dict(c, setup=_setup()) for c in _cards(score(run), x=[88, 89]))
+    a["replies"] = {"CR5": _reply(cut=2, continued=1, ended="length", over_minutes=1.5), "CR2": _reply()}
+    b["replies"] = {"CR5": _reply(cut=1), "CR2": _reply()}
+    md = comparison([a, b])
+    assert "## Reply limits" in md and "neither harness logs" in md.lower()
+    assert _row(md, "| x | 131,072") == "| x | 131,072 | 3 | 1 | 1 | 10.0 |"
+    assert "x run 1 CR5: last reply cut off" in md and "x run 1 CR5: 1.5 minutes over" in md
+    assert "can include some that a full context caused" in md
+    assert "GPT" in md  # the fixed roles cannot show a cut-off
+
+
+def test_comparison_names_cut_offs_of_unclear_cause(run):
+    _evidence(run)
+    a = dict(_cards(score(run), x=[88])[0], setup=_setup(), replies={"CR5": _reply(cut=1, ended="unclear"), "CR2": _reply(ended="context")})
+    md = comparison([a])
+    assert "x run 1 CR5: last reply cut off, by its limit or a full context" in md and "x run 1 CR2: the context was full" in md
+    assert _row(md, "| x | 131,072") == "| x | 131,072 | 1 | 0 | 1 | 10.0 |"

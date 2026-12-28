@@ -86,7 +86,7 @@ class Codex:
         path.write_text(text)
         return text
 
-    def env(self, role: Role) -> dict[str, str]:
+    def env(self, role: Role, prices: dict[str, Price]) -> dict[str, str]:
         return {self._key_env(role): DUMMY_KEY}
 
     def _key_env(self, role: Role) -> str:

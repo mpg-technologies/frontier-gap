@@ -27,11 +27,14 @@ def saved_artifact(root: Path, name: str, *parts: str) -> Path:
     return path
 
 
+def raw_meta(run_dir: Path) -> dict:
+    path = Path(run_dir) / "meta.yaml"
+    return (yaml.safe_load(path.read_text()) if path.is_file() else None) or {}
+
+
 def task_version(run_dir: Path) -> int:
     """Which version of the task a run was given (runs saved before versions were recorded: 1)."""
-    path = Path(run_dir) / "meta.yaml"
-    meta = (yaml.safe_load(path.read_text()) if path.is_file() else None) or {}
-    return meta.get("task_version", 1)
+    return raw_meta(run_dir).get("task_version", 1)
 
 
 def package_pins(run_dir: Path) -> Path | None:

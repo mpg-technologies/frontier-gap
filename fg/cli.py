@@ -153,6 +153,7 @@ def _cmd_batch(a) -> int:
     from fg import batches
     from fg.eval import pipeline
     from fg.eval.config import ConfigError, load_config
+    from fg.eval.setup import setup
     if a.action == "list":
         for b in batches.load(pipeline.RUNS):
             left = batches.missing(pipeline.RUNS, b)
@@ -168,9 +169,12 @@ def _cmd_batch(a) -> int:
         print(batches.missing(pipeline.RUNS, batch)[a.combos[0]])
         return 0
     try:
-        known = set(load_config().combos)
+        cfg = load_config()
+        known = set(cfg.combos)
+        setups = {c: setup(r, cfg.prices) for c, r in cfg.combos.items()}
         combos = a.combos or (a.default_combos.split(",") if a.default_combos and a.resume is None else [])
-        batch = batches.open_batch(pipeline.RUNS, known, combos, a.runs, a.resume, a.new, a.yes, datetime.now())
+        batch = batches.open_batch(pipeline.RUNS, known, combos, a.runs, a.resume, a.new, a.yes, datetime.now(),
+                                   setups=setups)
     except (ConfigError, batches.BatchError) as e:
         return _err(str(e))
     if batch is None:

@@ -5,12 +5,19 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fg.eval.config import Price, Role
+from fg.eval.config import Price, Role, reply_limit
 from fg.harness.adapters import DUMMY_KEY, Parser, as_json, backend_url, block_text, pinned_url
 from fg.harness.types import Session, call_item, message_item, output_item
 
 # Web access and fan-out to other agents are off for every builder (2.1.347's subagent tool is `Task`).
 DISALLOWED_TOOLS = ("WebSearch", "WebFetch", "Task", "SendMessage", "ListAgents", "Workflow")
+
+
+# What Claude Code tells the model after a cut-off, before it goes on by itself (at most three times in a row).
+RECOVERY = "Output token limit hit."
+
+# It says the same for a full context. Which of the two it was shows only in the message it prints when it gives up.
+CUTS = {"output_limit": "length", "context_window": "context"}
 
 
 def is_anthropic(model: str) -> bool:
@@ -23,8 +30,8 @@ class ClaudeCodeParser(Parser):
     dollars for Anthropic models, its token totals (modelUsage) priced from prices.yaml for others (its dollars if it
     gives no tokens: never free, so the budget still holds)."""
 
-    def __init__(self, prior_cost_usd: float, prices: dict[str, Price], model: str):
-        super().__init__(prior_cost_usd, prices, model)
+    def __init__(self, prior_cost_usd: float, prices: dict[str, Price], role: Role):
+        super().__init__(prior_cost_usd, prices, role)
         self.prior_cost_usd = prior_cost_usd
         self._usage: dict[str, dict] = {}
 
@@ -32,7 +39,11 @@ class ClaudeCodeParser(Parser):
         kind = event.get("type")
         if self.session_id is None and event.get("session_id"):
             self.session_id = event["session_id"]
-        if kind == "assistant":
+        cut = (event.get("api_error_params") or {}).get("cut") if event.get("api_error") == "max_output_tokens" else None
+        if kind == "assistant" and cut in CUTS:  # its own words, not the model's
+            self.stop = CUTS[cut]
+            self.cut_replies = self.cut_replies + 1 if self.stop == "length" else 0
+        elif kind == "assistant":
             message = event.get("message") or {}
             if message.get("usage"):
                 self._usage[message.get("id") or f"anon-{len(self._usage)}"] = message["usage"]
@@ -45,6 +56,8 @@ class ClaudeCodeParser(Parser):
                                                 block.get("id", "")))
         elif kind == "user":
             content = (event.get("message") or {}).get("content")
+            if event.get("isSynthetic") and block_text(content).startswith(RECOVERY):
+                self.cut_replies += 1
             for block in content if isinstance(content, list) else []:
                 if block.get("type") == "tool_result":
                     self.items.append(output_item(block.get("tool_use_id", ""), block_text(block.get("content"))))
@@ -56,9 +69,13 @@ class ClaudeCodeParser(Parser):
                 # a running session total; never below the prior (a resume after a killed round)
                 self.session_cost_usd = max(self.prior_cost_usd, float(event["total_cost_usd"]))
             result = event.get("result")
-            self.final_text = result if isinstance(result, str) else self._last_text()
-            if event.get("is_error"):
+            gave_up = self.stop is not None and event.get("api_error") == "max_output_tokens"  # nothing crashed
+            self.final_text = result if isinstance(result, str) and not gave_up else self._last_text()
+            if event.get("is_error") and not gave_up:
+                self.stop = None
                 self.fail(f"claude {event.get('subtype') or 'error'}: {result or ''}".strip())
+            elif event.get("stop_reason") == "end_turn":
+                self.stop = "end"
 
     def _price_session(self, by_model: dict[str, dict]) -> float:
         p = self.prices[self.model]
@@ -86,13 +103,16 @@ class ClaudeCodeParser(Parser):
 class ClaudeCode:
     def write_config(self, home: Path, role: Role, prices: dict[str, Price]) -> str:
         """Nothing to write: the settings are flags and env. Returns them, for the agent hash."""
-        return as_json({"flags": self._flags(role), "env": self.env(role)})
+        return as_json({"flags": self._flags(role), "env": self.env(role, prices)})
 
-    def env(self, role: Role) -> dict[str, str]:
+    def env(self, role: Role, prices: dict[str, Price]) -> dict[str, str]:
         base, extra = backend_url(role).removesuffix("/v1"), {}
         if not is_anthropic(role.model):
             base = pinned_url(role).removesuffix("/v1")
             extra = {f"ANTHROPIC_DEFAULT_{tier}_MODEL": role.model for tier in ("HAIKU", "SONNET", "OPUS")}
+        limit = reply_limit(role, prices)
+        if limit:
+            extra["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = str(limit)
         return {"ANTHROPIC_BASE_URL": base, **extra,
                 "ANTHROPIC_AUTH_TOKEN": DUMMY_KEY, "ANTHROPIC_API_KEY": "",
                 "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
@@ -107,8 +127,8 @@ class ClaudeCode:
         resume = ["--resume", s.harness_session_id] if s.harness_session_id else []
         return ["claude", "-p", message, *self._flags(s.role), *resume]
 
-    def parser(self, prior_cost_usd: float, prices: dict[str, Price], model: str) -> Parser:
-        return ClaudeCodeParser(prior_cost_usd, prices, model)
+    def parser(self, prior_cost_usd: float, prices: dict[str, Price], role: Role) -> Parser:
+        return ClaudeCodeParser(prior_cost_usd, prices, role)
 
 
 ADAPTER = ClaudeCode()

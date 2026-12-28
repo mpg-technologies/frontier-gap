@@ -26,7 +26,7 @@ def test_tag_changes_with_any_file(tmp_path, monkeypatch):
 
 def test_agent_containerfile_pins():
     text = (images.IMAGES["agent"] / "Containerfile").read_text()
-    for pin in ("@anthropic-ai/claude-code@2.1.347", "@mariozechner/pi-coding-agent@0.73.1", "@openai/codex@0.177.4"):
+    for pin in ("@anthropic-ai/claude-code@2.1.347", "@earendil-works/pi-coding-agent@1.12.0", "@openai/codex@0.177.4"):
         assert pin in text
     froms = [line for line in text.splitlines() if line.startswith("FROM ")]
     assert froms and all("@sha256:" in line for line in froms)

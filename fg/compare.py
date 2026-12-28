@@ -39,6 +39,59 @@ REMEASURE = {"score-build": RESCORE, "review-final": RESCORE, "evidence": "`fg e
              "acceptance": "`fg evidence RUN --acceptance`"}
 
 
+def _refuse_other_setups(cards):
+    """Runs compared with each other must differ only in what is compared. A combination has one setup. Between
+    combinations the model, provider and reply limit differ, but not the version of a shared harness or what follows
+    a cut-off."""
+    seen = {}
+    for c in cards:
+        s, name = c.get("setup"), f"{c['combo']} run {c['run']}"
+        parts = [((c["combo"], k), k, v) for k, v in (s or {}).items()]
+        parts.append(("recorded", "setup", bool(s)))
+        if s:
+            tool = s["harness"].split()[0]
+            parts += [("continue", "continue", s["continue"]), ((tool, "harness"), "harness", s["harness"])]
+        for scope, part, value in parts:
+            first, other = seen.setdefault(scope, (value, name))
+            if first != value:
+                raise ValueError(f"runs were made under different setups, so they cannot be compared: {part} differs between "
+                                 f"{other} and {name}")
+
+
+def _reply_limits(cards):
+    """What each combination asked for and got, and where a cut-off or an overrun may have cost it something."""
+    groups, notes, rows = defaultdict(list), [], []
+    for c in sorted(cards, key=lambda c: (c["combo"], c["run"])):
+        if c.get("replies"):
+            groups[c["combo"]].append(c)
+    for combo, group in groups.items():
+        replies = [r for c in group for r in c["replies"].values()]
+        limit = replies[0]["limit"]
+        rows.append(f"| {combo} | {f'{limit:,}' if limit else 'its default'} | "
+                    f"{sum(r['cut'] for r in replies)} | {sum(r['continued'] for r in replies)} | "
+                    f"{sum(r['ended'] in ('length', 'unclear') for r in replies)} | {sum(r['minutes'] for r in replies) / len(group):.1f} |")
+        for c in group:
+            for step, r in c["replies"].items():
+                where = f"- {combo} run {c['run']} {step}:"
+                notes += [f"{where} last reply cut off"] if r["ended"] == "length" else []
+                notes += [f"{where} last reply cut off, by its limit or a full context"] if r["ended"] == "unclear" else []
+                notes += [f"{where} the context was full"] if r["ended"] == "context" else []
+                notes += [f"{where} {r['over_minutes']} minutes over its time limit"] if r["over_minutes"] else []
+                notes += [f"{where} ${r['over_usd']:.2f} over its cost limit"] if r["over_usd"] else []
+    if not rows:
+        return []
+    lines = ["", "## Reply limits", "",
+             "The longest single reply each combination asked for: its provider's published limit, or its harness's maximum if that is",
+             "lower. Pi asks for less when the context has no room for it. Neither harness logs the limit it sends; what they send was",
+             "checked offline. A reply cut off at the limit is first left to the harness. If it stays cut off, the model is asked to",
+             "continue, without a penalty and within the same time and cost limits. Claude Code's cut-offs",
+             "can include some that a full context caused and it recovered from, because it reports both alike. GPT, as the simulated",
+             "user and reviewer, runs on Codex at its default limit, and a cut-off there would not show.", "",
+             "| Combination | Limit | Replies cut off | Asked to continue | Left cut off | Minutes per run |",
+             "|---|---:|---:|---:|---:|---:|", *rows]
+    return lines + (["", *notes] if notes else [])
+
+
 def comparison(cards):
     if not cards or len({c["profile"] for c in cards}) != 1:
         raise ValueError("choose one scoring profile")
@@ -50,6 +103,7 @@ def comparison(cards):
     if len({c.get("task", 1) for c in cards}) > 1:
         raise ValueError("cannot mix runs of different task versions")
     counted = [c for c in cards if c["status"] in ("scored", "below gate")]
+    _refuse_other_setups(counted)
     for name in dict.fromkeys(k for c in counted for k in c.get("images") or {}):
         by = defaultdict(list)
         for c in counted:
@@ -114,6 +168,7 @@ def comparison(cards):
             delta = f"{b-a:+.1f}" if a is not None and b is not None else "—"
             runs.append(f"| {combo} | {c['run']} | {c['status']} | {a if a is not None else '—'} | "
                         f"{b if b is not None else '—'} | {delta} |")
+    lines += _reply_limits(cards)
     names = list(delivery)
     if len(names) > 1:
         lines += ["", "## Which combinations differ", "",

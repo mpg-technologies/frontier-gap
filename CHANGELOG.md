@@ -10,6 +10,14 @@ The task given to models has its own version, `TASK_VERSION`. Runs from differen
 
 ### Breaking changes
 
+- **Every model may use its provider's full reply length.** Pi 0.73.1 asked for at most 32,000 output tokens, whatever the model allows.
+  The new Pi asks for the limit the pinned provider publishes. Claude Code is told the same, up to its own maximum of 128,000. A run or batch begun under another setup cannot be finished, and `fg compare`
+  refuses to mix setups. Rebuild the images with `uv run python -m fg images build`.
+- **Pi 1.12.0 instead of 0.73.1,** from its new package `@earendil-works/pi-coding-agent`. Its system prompt is shorter and
+  names the model, it no longer runs a command that was cut off halfway, and its costs are what OpenRouter billed, where
+  OpenRouter says so.
+- **Reply limits belong to a provider.** In `kit/eval/prices.yaml`, `max_tokens` can now be set per provider pin, and Claude Code
+  combinations need it too.
 - **An app that does not start now counts against the model.** A build that cannot start, or that asks for packages that do
   not exist, is `below gate`. An app broken by a change request scores zero for that change. Both used to leave the run
   `incomplete` and out of every mean, so a broken app cost less than a half-working one.
@@ -17,8 +25,22 @@ The task given to models has its own version, `TASK_VERSION`. Runs from differen
   with the old probe cannot be compared with new ones until you run `uv run python -m fg evidence runs` (free).
 - **`fg compare` refuses runs scored in different images** and says how to measure them again. New runs record the scorer image.
 
+### Added
+
+- A model whose reply was cut off at the limit is asked to continue if its harness did not recover by itself: at most three
+  times per session, nudges included, with no penalty and no extra time or money.
+- `fg compare` shows the reply limits, cut-offs and overruns of each combination.
+- `fg doctor` and `fg run` stop when a provider publishes another reply limit than the one we ask for.
+
 ### Fixed
 
+- Pi may repeat a failed request after it reported the error. The kit stopped listening at the error and recorded a crash. It now
+  waits until Pi is finished.
+- What Pi spends on summarizing a long conversation now counts towards the session's cost.
+- The credit check includes what OpenRouter holds back for one reply of full length: it refuses requests without that much credit.
+- Claude Code reports an error once its own three recoveries from a cut-off are spent. That, or a full context, no longer
+  counts as a crash.
+- A project that cannot load once its saved data is deleted no longer leaves its run without a score.
 - Hidden tests that an app never answers count as failures after a second try. They used to end the run without its change requests.
 - A test process that crashes twice on a mutation (out of memory, for example) no longer counts as catching it. If that
   happens on more than 5% of the mutations, the run is `incomplete`.

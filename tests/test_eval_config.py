@@ -1,6 +1,6 @@
 import pytest
 
-from fg.eval.config import ConfigError, Price, config_hash, cost_usd, load_config, load_prices, _role
+from fg.eval.config import ConfigError, Price, config_hash, cost_usd, load_config, load_prices, reply_limit, _role
 
 OPUS_USAGE = {"anthropic/claude-opus-5.5": {"input_tokens": 8, "output_tokens": 145,
                                              "cache_read_input_tokens": 14100,
@@ -78,6 +78,24 @@ def test_pi_model_needs_limits(tmp_path):
     prices.write_text(prices.read_text().replace("deepseek/x: {input: 1, output: 1}",
                                                  "deepseek/x: {input: 1, output: 1, context_window: 9, max_tokens: 3}"))
     assert load_config(tmp_path / "combos.yaml").combos["a"].harness == "pi"
+
+
+def test_reply_limit_belongs_to_the_route():
+    cfg = load_config()
+    limit = {k: reply_limit(r, cfg.prices) for k, r in cfg.combos.items()}
+    assert limit["pi-qwen4-35b"] == 943718 and limit["pi-qwen4-35b-morph"] == 131072  # one model, two providers
+    assert limit["pi-mistral-5-flash"] == 262144 and limit["pi-deepseek-1214"] == 393216
+    assert limit["claude-opus"] == limit["claude-deepseek-1214"] == 128000  # Claude Code sends no more
+    assert limit["pi-glimmer-ollama"] == limit["pi-glimmer-openrouter"] == 8192
+    assert reply_limit(cfg.roles["simuser"], cfg.prices) is None  # Codex is left alone
+
+
+@pytest.mark.parametrize("harness", ["pi", "claude-code"])
+def test_a_route_without_a_reply_limit_is_rejected(tmp_path, harness):
+    (tmp_path / "prices.yaml").write_text("openai/gpt-6.2-sol: {input: 1, output: 1}\n"
+        "anthropic/claude-opus-5.5: {input: 1, output: 1, context_window: 9, max_tokens: {elsewhere: 5}}\n")
+    with pytest.raises(ConfigError, match="max_tokens.*anthropic"):
+        load_config(write(tmp_path, GOOD.replace("harness: claude-code", f"harness: {harness}")))
 
 
 def test_rejects_skills_key(tmp_path):

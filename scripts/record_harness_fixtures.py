@@ -46,7 +46,7 @@ def _pi_models() -> dict:
         "baseUrl": KEYPROXY, "apiKey": "dummy", "api": "openai-completions",
         "models": [{
             "id": PI_MODEL, "name": PI_MODEL, "reasoning": True,
-            "contextWindow": prices["context_window"], "maxTokens": prices["max_tokens"],
+            "contextWindow": prices["context_window"], "maxTokens": prices["max_tokens"]["deepinfra/fp8"],
             "cost": {"input": prices["input"], "output": prices["output"],
                      "cacheRead": prices.get("cache_read", prices["input"]),
                      "cacheWrite": prices.get("cache_write", prices["input"])},

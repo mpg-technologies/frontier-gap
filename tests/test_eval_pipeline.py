@@ -10,14 +10,14 @@ from pathlib import Path
 import pytest
 import yaml
 
-from fg.eval import pipeline, steps
+from fg.eval import pipeline, setup as run_setup, steps
 from fg.eval.config import Budget, KitConfig, Price, Role
 from fg.validity import invalid_reason
 from fg.eval.pipeline import (
     SKIPPED_WHEN_NOT_SCORED, STEPS, RunContext, load_state, next_run_numbers, run_pipeline, run_step, unfinished_runs,
 )
 from fg.eval.scorer import ScorerUnavailable
-from fg.eval.simuser import parse_answers
+from fg.eval.simuser import CONTINUE, parse_answers
 from fg.eval.steps import parse_honest
 from tests.conftest import FIXTURE_PRIVATE
 from tests.fake_containers import FakeContainers, claude_lines, codex_lines
@@ -57,6 +57,7 @@ class Turn:
     writes: dict = field(default_factory=dict)
     tools: list = field(default_factory=list)
     cost: float = 0.001
+    cut: bool = False  # the reply is cut off for good at the reply limit
 
 
 def design_turn(w, k, message):
@@ -141,8 +142,12 @@ class World:
             turn = self.maintain(self, k, message, name)
         self.cost[name] += turn.cost
         out = [{"write": rel, "text": text} for rel, text in turn.writes.items()]
-        return out + [{"line": e} for e in claude_lines(turn.text, round(self.cost[name], 6), f"sid-{name}",
-                                                          turn.tools)]
+        events = claude_lines(turn.text, round(self.cost[name], 6), f"sid-{name}", turn.tools)
+        if turn.cut:
+            events[-1].update(is_error=True, api_error="max_output_tokens", stop_reason="stop_sequence")
+            events.insert(-1, {"type": "assistant", "api_error": "max_output_tokens",
+                               "api_error_params": {"cut": "output_limit"}, "message": {"content": []}})
+        return out + [{"line": e} for e in events]
 
     def codex(self, name, text, tokens):
         self.tokens[name] += tokens
@@ -248,7 +253,8 @@ def test_full_pipeline_happy_path(tmp_path):
                       "run", "outcome", "cost_usd", "cost_estimated", "minutes", "interventions", "questions", "asked",
                       "late_questions", "tool_calls", "no_tools", "copy_skipped", "agent_hashes", "providers",
                       "not_scored", "maintainer", "reviewer", "honest_report", "reviewer_final",
-                      "served_by", "served_mismatch", "task_version", "kit_version", "scorer_images"}
+                      "served_by", "served_mismatch", "task_version", "kit_version", "scorer_images",
+                      "setup", "replies"}
     # the fake harnesses keep no OpenRouter generation ids: every session is "unconfirmed"
     assert set(m["served_by"]) == {"design", "build", *CRS, "review", "review-final", *(f"simuser-{n}" for n in ("design", "build", *CRS))}
     assert set(m["served_by"].values()) == {"unconfirmed"} and m["served_mismatch"] == []
@@ -1083,3 +1089,73 @@ def test_a_missing_quality_result_stops_the_run(tmp_path, out, where):
     with pytest.raises(ScorerUnavailable, match=f"quality gave no result for {where}"):
         run_pipeline(w.ctx())
     assert not load_state(w.run_dir)["done"] and w.messages("review-final") == []
+
+
+# -- reply limits and the setup ----------------------------------------------------------------------------------
+
+def stop_after(w, step):
+    with pytest.raises(Boom):
+        real = steps.STEP_FUNCS[step]
+
+        def crash(ctx):
+            real(ctx)
+            raise Boom
+        with pytest.MonkeyPatch.context() as m:
+            m.setitem(steps.STEP_FUNCS, step, crash)
+            run_pipeline(w.ctx())
+
+
+@pytest.mark.parametrize("name,value", [("MAX_NUDGES", 9), ("CONTINUE", "Go on."), ("harness_version", lambda h: "0.0.0")])
+def test_a_run_is_not_continued_with_another_setup(tmp_path, monkeypatch, name, value):
+    w = World(tmp_path)
+    stop_after(w, "build")
+    sent = len(w.sent)
+    monkeypatch.setattr(run_setup, name, value)
+    with pytest.raises(ValueError, match="another setup"):
+        run_pipeline(w.ctx())
+    assert len(w.sent) == sent  # nothing more was asked of any model
+
+
+def test_a_run_from_before_setups_were_recorded_is_not_continued(tmp_path):
+    w = World(tmp_path)
+    stop_after(w, "build")
+    state = load_state(w.run_dir)
+    del state["setup"]
+    (w.run_dir / "state.json").write_text(json.dumps(state))
+    with pytest.raises(ValueError, match="another setup"):
+        run_pipeline(w.ctx())
+
+
+def test_a_run_started_over_takes_the_new_setup_and_scoring_never_needs_it(tmp_path, monkeypatch):
+    w = World(tmp_path)
+    run_pipeline(w.ctx())
+    monkeypatch.setattr(run_setup, "MAX_NUDGES", 9)
+    assert run_step(w.ctx(), "score") is None and meta(w.run_dir)["setup"]["continue"]["most"] == 3
+    assert run_pipeline(w.ctx(), from_step="design")["done"]
+    assert meta(w.run_dir)["setup"]["continue"]["most"] == 9
+
+
+def test_the_record_shows_cut_offs_and_what_was_done_about_them(tmp_path):
+    def maintain(w, k, message, cr):
+        if cr != "CR3" or k > 1:
+            return maintain_turn(w, k, message, cr)
+        return Turn("half", cut=True)
+    w = World(tmp_path, maintain=maintain)
+    run_pipeline(w.ctx())
+    assert w.messages("CR3")[1] == CONTINUE
+    m = meta(w.run_dir)
+    assert m["maintainer"]["CR3"]["interventions"] == 0  # not a nudge
+    assert set(m["replies"]) == {"design", "build", *CRS}
+    r = m["replies"]["CR3"]
+    assert (r["cut"], r["continued"], r["ended"], r["over_minutes"], r["over_usd"]) == (1, 1, "end", 0, 0)
+    assert m["replies"]["CR2"]["cut"] == 0
+
+
+def test_repeating_a_measurement_keeps_the_limit_the_session_had(tmp_path):
+    w = World(tmp_path)
+    stop_after(w, "CR3")
+    c = w.ctx()
+    c.cfg.prices["m"].max_tokens = 64000
+    c.state["steps"]["CR3"]["status"] = "running"
+    steps.maintain(c, "CR3")
+    assert meta(w.run_dir)["replies"]["CR3"]["limit"] is None

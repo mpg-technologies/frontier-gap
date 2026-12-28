@@ -15,9 +15,10 @@ import yaml
 
 from fg import KIT, PRIVATE, ROOT, __version__
 from fg.eval import served
-from fg.eval.config import Budget, Role, config_hash, read_env
+from fg.eval.config import Budget, Role, config_hash, read_env, reply_limit
 from fg.eval.redact import REDACTED, scrub, scrub_obj, scrub_tree
 from fg.eval.scorer import ScorerUnavailable, scorer_image
+from fg.eval.setup import differs, setup
 from fg.eval.simuser import classify_request, parse_answers, parse_classification
 from fg.eval.turnloop import (
     BuildPolicy, DesignPolicy, LoopState, MaintainPolicy, Policy, ReviewPolicy, SimuserFailed, drive,
@@ -243,11 +244,23 @@ def _drive(ctx: RunContext, entry: dict, s: Session, policy: Policy, budget: Bud
     return outcome
 
 
+def _keep_setup(ctx: RunContext, role: Role) -> None:
+    """Record the tested model's setup with its first session, and refuse to go on under another one."""
+    now, saved = setup(role, ctx.cfg.prices), ctx.state.get("setup")
+    begun = any((ctx.state["steps"].get(step) or {}).get("loop") for step in ("design", "build", *CRS))
+    if begun and saved != now:
+        raise ValueError(f"{ctx.run_dir} was begun with another setup ({differs(saved, now)}). One run cannot mix two: start "
+                         "a new run, or finish this one with the kit it was begun with")
+    ctx.state["setup"] = now
+    ctx.replace_meta(setup=now)
+
+
 def _session_step(ctx: RunContext, entry: dict, name: str, role: Role, work: Path, policy: Policy,
                   first_message: Callable[[], str]) -> LoopState:
     """Run a builder session and its simulated user to an outcome, unless one is recorded. ``first_message``
     prepares the work folder and returns the prompt; it runs once, when the session is first created."""
     if "outcome" not in entry:
+        _keep_setup(ctx, role)
         if entry.get("loop") is None:
             entry["loop"] = LoopState(name, ctx.now(), first_message()).to_dict()
             entry["homes"] = {n: _home(n) for n in (name, f"simuser-{name}")}
@@ -260,7 +273,12 @@ def _session_step(ctx: RunContext, entry: dict, name: str, role: Role, work: Pat
         entry.update(outcome=outcome, ended_at=ctx.now())
         ctx.save()
     _scrub_homes(ctx, name, f"simuser-{name}")
-    return LoopState.from_dict(entry["loop"])
+    st = LoopState.from_dict(entry["loop"])
+    if "replies" not in entry:  # once: repeating only the measurement must not record a limit set since
+        entry["replies"] = _reply_record(ctx, entry, st, role)
+        ctx.save()
+    ctx.update_meta(replies={name: entry["replies"]})
+    return st
 
 
 def _home(name: str) -> str:
@@ -289,6 +307,15 @@ def _minutes(entry: dict) -> float:
     """Working time; runs from before it was recorded have only the time from start to end."""
     worked = entry["loop"].get("worked_s") or entry["ended_at"] - entry["loop"]["started_at"]
     return round(worked / 60, 1)
+
+
+def _reply_record(ctx: RunContext, entry: dict, st: LoopState, role: Role) -> dict:
+    """The session's reply limits and cut-offs, and by how much it passed its time and cost limits."""
+    minutes, most = _minutes(entry), role.budget
+    return {"limit": reply_limit(role, ctx.cfg.prices),
+            "cut": st.cut_replies, "continued": st.continues, "ended": st.qa[-1].get("stop") if st.qa else None,
+            "minutes": minutes, "over_minutes": round(max(0, minutes - (most.max_minutes or minutes)), 1),
+            "over_usd": round(max(0, st.cost_usd - (most.max_cost_usd or st.cost_usd)), 4)}
 
 
 def _simuser(entry: dict) -> dict:

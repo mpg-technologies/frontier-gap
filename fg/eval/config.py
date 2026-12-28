@@ -60,8 +60,9 @@ class Price:
     output: float
     cache_read: float | None = None
     cache_write: float | None = None
-    context_window: int | None = None  # Pi's models.json needs both limits
-    max_tokens: int | None = None
+    context_window: int | None = None  # Pi's models.json needs it
+    max_tokens: int | dict[str, int] | None = None  # the longest reply, per provider pin (a number: on every route)
+    lower_limit: bool = False  # max_tokens is below the endpoint's on purpose; `fg doctor` accepts that
 
 
 HARNESS_API = {"claude-code": "messages", "pi": "chat/completions", "codex": "responses"}
@@ -70,6 +71,26 @@ EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 # What each harness's own switch accepts (Codex passes any level through); the model's list is checked by `fg doctor`.
 HARNESS_EFFORTS = {"claude-code": ("low", "medium", "high", "xhigh", "max"),
                    "pi": ("none", "minimal", "low", "medium", "high", "xhigh"), "codex": EFFORTS}
+
+# The most a harness asks for, whatever it is told (checked offline in tests/test_reply_limits.py). Codex,
+# used only for the fixed roles, is not told anything.
+HARNESS_MAX_REPLY = {"claude-code": 128000, "pi": None}
+
+
+def route_limit(role: Role, prices: dict[str, Price]) -> int | None:
+    """The longest reply set in prices.yaml for the role's model at its provider."""
+    price = prices.get(role.model)
+    limit = price.max_tokens if price else None
+    return limit.get(role.provider) if isinstance(limit, dict) else limit
+
+
+def reply_limit(role: Role, prices: dict[str, Price]) -> int | None:
+    """The longest reply to ask for: the route's own limit, or the harness's maximum if that is lower. None when the
+    harness is left at its default."""
+    limit = route_limit(role, prices)
+    if role.harness not in HARNESS_MAX_REPLY or limit is None:
+        return None
+    return min(limit, HARNESS_MAX_REPLY[role.harness] or limit)
 
 
 @dataclass
@@ -191,8 +212,10 @@ def load_config(path: Path = EVAL / "combos.yaml") -> KitConfig:
     for r in [*combos.values(), *roles.values()]:
         if r.model not in prices:
             raise ConfigError(f"model {r.model} ({r.name}) has no entry in prices.yaml")
-        if r.harness == "pi" and not (prices[r.model].context_window and prices[r.model].max_tokens):
-            raise ConfigError(f"model {r.model} ({r.name}) runs on pi: prices.yaml needs context_window and max_tokens")
+        if r.harness == "pi" and not prices[r.model].context_window:
+            raise ConfigError(f"model {r.model} ({r.name}) runs on pi: prices.yaml needs context_window")
+        if r.harness in HARNESS_MAX_REPLY and not reply_limit(r, prices):
+            raise ConfigError(f"model {r.model} ({r.name}): prices.yaml needs max_tokens for {r.provider or r.backend}")
     return KitConfig(baseline, combos, roles, prices, Budget(mb.get("max_minutes"), mb.get("max_cost_usd")),
                      Budget(db.get("max_minutes"), db.get("max_cost_usd")), backends)
 

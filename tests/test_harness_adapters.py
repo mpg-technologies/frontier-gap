@@ -33,7 +33,7 @@ def rounds(harness: str) -> list[list[dict]]:
 
 
 def parse(harness: str, events: list[dict], prior: float = 0.0):
-    p = ADAPTERS[harness].parser(prior, PRICES, ROLES[harness].model)
+    p = ADAPTERS[harness].parser(prior, PRICES, ROLES[harness])
     for e in events:
         p.feed(e)
     return p
@@ -87,7 +87,7 @@ def test_items_have_the_transcript_shape(harness):
 
 @pytest.mark.parametrize("harness", sorted(ADAPTERS))
 def test_unknown_events_are_ignored(harness):
-    p = ADAPTERS[harness].parser(0.0, PRICES, ROLES[harness].model)
+    p = ADAPTERS[harness].parser(0.0, PRICES, ROLES[harness])
     p.feed({"type": "something_new", "x": 1})
     p.feed({"no_type": True})
     assert p.items == [] and not p.ended and p.error is None
@@ -138,8 +138,23 @@ def test_pi_assistant_error_is_an_error():
                      {"type": "message_end", "message": {"role": "assistant", "content": [], "stopReason": "error",
                                                          "errorMessage": "429 rate limited",
                                                          "usage": {"cost": {"total": 0}}}},
-                     {"type": "agent_end", "messages": []}])
+                     {"type": "agent_end", "messages": []}, END])
     assert p.ended and "429 rate limited" in p.error
+
+
+def test_pi_error_then_a_reply_is_ok():
+    """Pi repeats a failed request itself, or shortens the conversation first when it was too long."""
+    p = parse("pi", [pi_reply("error", input=0, output=0), {"type": "agent_end", "messages": []}])
+    assert p.error and not p.ended
+    p.feed(pi_reply("stop", input=1, output=1))
+    p.feed(END)
+    assert p.ended and p.error is None and p.stop == "end"
+
+
+@pytest.mark.parametrize("result,cost", [({"usage": {"cost": {"total": 0.25}}}, 0.25), ({"summary": "x"}, 0), (None, 0)])
+def test_pi_counts_what_its_summaries_cost(result, cost):
+    p = parse("pi", [{"type": "compaction_end", "reason": "threshold", "result": result}, END], prior=1.0)
+    assert p.session_cost_usd == pytest.approx(1.0 + cost)
 
 
 def test_codex_cost_priced_from_tokens():
@@ -205,7 +220,7 @@ def test_argv_first_and_resume(tmp_path):
 
 @pytest.mark.parametrize("harness", sorted(ADAPTERS))
 def test_argv_matches_the_recording(tmp_path, harness):
-    """The recorded command lines, apart from the tool rules the recording left out on purpose."""
+    """The recorded command lines, apart from the tool rules the recording left out."""
     markers = [json.loads(l)["fg_fixture"] for l in (FIXTURES / FILES[harness]).read_text().splitlines()
                if l.startswith('{"fg_fixture"')]
     sid = rounds(harness)[0][0].get("session_id") or rounds(harness)[0][0].get("id") \
@@ -231,7 +246,7 @@ def test_configs_hold_no_real_key(tmp_path, harness, monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-REALKEY")
     a = ADAPTERS[harness]
     text = a.write_config(tmp_path, ROLES[harness], PRICES)
-    env = a.env(ROLES[harness])
+    env = a.env(ROLES[harness], PRICES)
     on_disk = "".join(f.read_text() for f in tmp_path.rglob("*") if f.is_file())
     blob = text + on_disk + json.dumps(env)
     assert "dummy" in blob
@@ -239,7 +254,7 @@ def test_configs_hold_no_real_key(tmp_path, harness, monkeypatch):
 
 
 def test_claude_env_points_at_key_proxy():
-    env = ADAPTERS["claude-code"].env(ROLES["claude-code"])
+    env = ADAPTERS["claude-code"].env(ROLES["claude-code"], PRICES)
     assert env["ANTHROPIC_BASE_URL"] == "http://keyproxy/api"
     assert env["ANTHROPIC_AUTH_TOKEN"] == "dummy" and env["ANTHROPIC_API_KEY"] == ""
     assert env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "1" and env["DISABLE_AUTOUPDATER"] == "1"
@@ -250,8 +265,7 @@ def test_pi_models_json_pins_provider(tmp_path):
     cfg = json.loads((tmp_path / ".pi" / "agent" / "models.json").read_text())
     assert json.loads(text) == cfg
     prov = cfg["providers"]["openrouter"]
-    # Pi 0.73.1 sends openRouterRouting only when the base URL contains "openrouter.ai" (live check, Task 12):
-    # with plain http://keyproxy/api/v1 the pin was dropped and another upstream served the calls.
+    # Pi 0.73.1 dropped the pin unless the base URL contained "openrouter.ai", and another provider served the calls.
     assert prov["baseUrl"] == "http://keyproxy/openrouter.ai/api/v1" and prov["apiKey"] == "dummy"
     assert prov["api"] == "openai-completions"
     (model,) = prov["models"]
@@ -259,7 +273,6 @@ def test_pi_models_json_pins_provider(tmp_path):
     assert model["contextWindow"] == 1048576 and model["maxTokens"] == 393216
     assert model["cost"] == {"input": 0.098, "output": 0.294, "cacheRead": 0.00294, "cacheWrite": 0.098}
     assert model["compat"]["openRouterRouting"] == {"only": ["deepinfra/fp8"], "allow_fallbacks": False}
-    assert ADAPTERS["pi"].env(ROLES["pi"]) == {"PI_OFFLINE": "1"}
 
 
 def test_codex_config_sets_effort_and_no_web(tmp_path):
@@ -273,7 +286,7 @@ def test_codex_config_sets_effort_and_no_web(tmp_path):
     prov = cfg["model_providers"]["openrouter"]
     assert prov["base_url"] == "http://keyproxy/pin/openai/api/v1" and prov["wire_api"] == "responses"
     assert prov["env_key"] == "OPENROUTER_API_KEY"
-    assert ADAPTERS["codex"].env(ROLES["codex"]) == {"OPENROUTER_API_KEY": "dummy"}
+    assert ADAPTERS["codex"].env(ROLES["codex"], PRICES) == {"OPENROUTER_API_KEY": "dummy"}
 
 
 def test_reasoning_effort_reaches_every_round(tmp_path):
@@ -291,14 +304,15 @@ def test_reasoning_effort_reaches_every_round(tmp_path):
 
 def test_claude_open_model_is_pinned_and_keeps_background_calls_on_it():
     model = "deepseek/deepseek-v4.1-flash-1017"
-    env = ADAPTERS["claude-code"].env(Role("fg-build-x", "claude-code", model, Budget(None, None), "deepinfra/fp8"))
+    env = ADAPTERS["claude-code"].env(Role("fg-build-x", "claude-code", model, Budget(None, None), "deepinfra/fp8"), PRICES)
     assert env["ANTHROPIC_BASE_URL"] == "http://keyproxy/pin/deepinfra/fp8/api"
     assert {env[f"ANTHROPIC_DEFAULT_{t}_MODEL"] for t in ("HAIKU", "SONNET", "OPUS")} == {model}
-    assert not [k for k in ADAPTERS["claude-code"].env(ROLES["claude-code"]) if k.startswith("ANTHROPIC_DEFAULT")]
+    assert not [k for k in ADAPTERS["claude-code"].env(ROLES["claude-code"], PRICES) if k.startswith("ANTHROPIC_DEFAULT")]
 
 
 def test_claude_open_model_cost_priced_from_session_tokens():
-    p = ADAPTERS["claude-code"].parser(0.01, {"m/x": Price(1.0, 2.0, cache_read=0.1)}, "m/x")
+    p = ADAPTERS["claude-code"].parser(0.01, {"m/x": Price(1.0, 2.0, cache_read=0.1)},
+                                      Role("fg-build-x", "claude-code", "m/x", Budget(None, None), "p"))
     p.feed({"type": "result", "result": "ok", "total_cost_usd": 99.0, "modelUsage": {"m/x": {
         "inputTokens": 100_000, "outputTokens": 10_000, "cacheReadInputTokens": 1_000_000}}})
     assert p.session_cost_usd == pytest.approx(0.1 + 0.02 + 0.1)
@@ -315,3 +329,98 @@ def test_pi_cache_write_falls_back_to_input(tmp_path):
     cfg = json.loads(ADAPTERS["pi"].write_config(tmp_path, role, prices))
     assert cfg["providers"]["openrouter"]["models"][0]["cost"] == \
         {"input": 1.0, "output": 2.0, "cacheRead": 1.0, "cacheWrite": 1.0}
+
+
+# -- reply limits and cut-offs -----------------------------------------------------------------------------------
+
+def pi_reply(stop, **usage):
+    return {"type": "message_end", "message": {"role": "assistant", "content": [{"type": "text", "text": "x"}],
+                                               "stopReason": stop, "usage": usage}}
+
+
+END = {"type": "agent_settled", "aborted": False}
+
+
+def test_pi_env_holds_no_limit():
+    assert ADAPTERS["pi"].env(ROLES["pi"], PRICES) == {"PI_OFFLINE": "1"}  # it is in models.json
+
+
+def test_pi_keeps_a_margin_for_the_input_when_it_asks_for_the_limit():
+    """Pi leaves 15% of the input free as well. With 200,000 tokens of input this route has room for its whole limit;
+    with 600,000 the request asked for less."""
+    for used, stop in ((200_000, "length"), (600_000, "unclear")):
+        assert parse("pi", [pi_reply("length", input=used, output=300_000), END]).stop == stop
+
+
+@pytest.mark.parametrize("model,provider", [("anthropic/claude-opus-5.5", "anthropic"),
+                                            ("qwen/qwen4-35b-a3b", "morph/fp8")])
+def test_claude_code_asks_for_the_route_limit_up_to_its_own_maximum(model, provider):
+    role = Role("fg-build-x", "claude-code", model, Budget(None, None), provider)
+    assert ADAPTERS["claude-code"].env(role, PRICES)["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] == "128000"
+
+
+def test_pi_last_reply_cut_off_by_length():
+    p = parse("pi", [pi_reply("length", input=1000, output=393216), END])
+    assert (p.stop, p.cut_replies, p.error) == ("length", 1, None)
+
+
+def test_pi_cut_off_it_recovered_from_itself_is_counted_but_not_final():
+    p = parse("pi", [pi_reply("length", input=1000, output=393216), pi_reply("stop", input=1000, output=5), END])
+    assert (p.stop, p.cut_replies) == ("end", 1)
+
+
+@pytest.mark.parametrize("cached,stop", [(148_576, "context"), (100_000, "unclear")])
+def test_pi_cut_off_without_room_for_the_whole_limit(cached, stop):
+    """The request may have asked for less than the limit, so only a filled context shows what cut the reply off."""
+    p = parse("pi", [pi_reply("length", input=600_000, cacheRead=cached, output=300_000), END])
+    assert (p.stop, p.cut_replies) == (stop, int(stop == "unclear"))
+
+
+@pytest.mark.parametrize("usage", [{}, {"input": 0, "output": 0}])
+def test_pi_cut_off_without_usage_is_not_confirmed(usage):
+    p = parse("pi", [pi_reply("length", **usage), END])
+    assert (p.stop, p.cut_replies) == ("unclear", 1)
+
+
+def test_pi_error_is_no_cut_off():
+    assert parse("pi", [pi_reply("error", input=1, output=1), END]).stop is None
+
+
+CONTINUED = {"type": "user", "isSynthetic": True, "message": {"content": [{"type": "text", "text": "Output token limit hit. Resume directly"}]}}
+
+
+def test_claude_recovers_by_itself():
+    p = parse("claude-code", [CONTINUED, {"type": "result", "is_error": False, "stop_reason": "end_turn", "result": "done"}])
+    assert (p.stop, p.cut_replies, p.error) == ("end", 1, None)
+
+
+def gave_up(cut):
+    """What Claude Code 2.1.347 prints when its recoveries are spent: only the first event tells the two limits apart."""
+    return [{"type": "assistant", "is_api_error_message": True, "api_error": "max_output_tokens", "api_error_params": {"cut": cut},
+             "message": {"id": "e", "model": "<synthetic>", "content": [{"type": "text", "text": "API Error: too long"}]}},
+            {"type": "result", "is_error": True, "subtype": "success", "stop_reason": "stop_sequence",
+             "api_error": "max_output_tokens", "result": "API Error: too long"}]
+
+
+HALF = {"type": "assistant", "message": {"id": "m", "content": [{"type": "text", "text": "half"}]}}
+
+
+def test_claude_out_of_recoveries_is_a_cut_off_not_a_crash():
+    p = parse("claude-code", [CONTINUED] * 3 + [HALF, *gave_up("output_limit")])
+    assert (p.stop, p.cut_replies, p.error) == ("length", 4, None) and p.ended
+    assert p.final_text == "half" and "API Error" not in json.dumps(p.items)
+
+
+def test_claude_full_context_is_neither_a_cut_off_nor_a_crash():
+    p = parse("claude-code", [CONTINUED] * 3 + [HALF, *gave_up("context_window")])
+    assert (p.stop, p.cut_replies, p.error) == ("context", 0, None) and p.ended
+
+
+@pytest.mark.parametrize("cut", ["something_new", None])
+def test_claude_unknown_limit_stays_an_error(cut):
+    p = parse("claude-code", gave_up(cut))
+    assert p.stop is None and "API Error" in p.error
+
+
+def test_codex_cannot_tell():
+    assert parse("codex", rounds("codex")[0]).stop is None

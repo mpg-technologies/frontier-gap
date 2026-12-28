@@ -31,14 +31,19 @@ def pinned_url(role: Role) -> str:
 class Parser:
     """State of one round's stream. ``session_cost_usd`` is the session's cost so far (this round included)."""
 
-    def __init__(self, prior_cost_usd: float, prices: dict[str, Price], model: str):
-        self.prices, self.model = prices, model
+    def __init__(self, prior_cost_usd: float, prices: dict[str, Price], role: Role):
+        self.prices, self.role, self.model = prices, role, role.model
         self.items: list[dict] = []
         self.final_text = ""
         self.session_cost_usd = prior_cost_usd
         self.session_id: str | None = None
         self.error: str | None = None
         self.ended = False
+        # How the round's last reply ended: "length" (cut off at the reply limit), "context" (no room left),
+        # "unclear" (cut off by one of the two), "end", or None when the
+        # harness does not say. ``cut_replies`` counts the first and third, those the harness recovered from included.
+        self.stop: str | None = None
+        self.cut_replies = 0
 
     def feed(self, event: dict) -> None:
         raise NotImplementedError
@@ -50,9 +55,9 @@ class Parser:
 
 class Adapter(Protocol):
     def write_config(self, home: Path, role: Role, prices: dict[str, Price]) -> str: ...
-    def env(self, role: Role) -> dict[str, str]: ...
+    def env(self, role: Role, prices: dict[str, Price]) -> dict[str, str]: ...
     def argv(self, s: Session, message: str) -> list[str]: ...
-    def parser(self, prior_cost_usd: float, prices: dict[str, Price], model: str) -> Parser: ...
+    def parser(self, prior_cost_usd: float, prices: dict[str, Price], role: Role) -> Parser: ...
 
 
 def as_json(value) -> str:

@@ -107,6 +107,18 @@
   old: "duration_minutes: int = Field(strict=True)"
   new: "duration_minutes: int"
 
+- name: cr2_other_database_path
+  stage: CR1,CR2
+  file: refapp/storage.py
+  old: 'os.environ["FG_DB_PATH"]'
+  new: 'os.environ["FG_DB_PATH"] + ".elsewhere"'
+
+- name: cr2_fixed_database_path
+  stage: CR1,CR2
+  file: refapp/storage.py
+  old: 'SqliteStore(os.environ["FG_DB_PATH"])'
+  new: 'SqliteStore((open(os.environ["FG_DB_PATH"], "ab").close(), SqliteStore(os.environ["FG_DB_PATH"]), "fixed.db")[2])'
+
 - name: cr2_room_removal_lost
   stage: CR1,CR2
   file: refapp/sqlite_store.py

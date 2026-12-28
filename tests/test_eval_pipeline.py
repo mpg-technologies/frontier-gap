@@ -166,7 +166,7 @@ class Scorer:
         if cmd == "test":
             ws = Path(run_dir) / "workspace"
             empty = not [p for p in ws.rglob("*") if ".git" not in p.parts and p.is_file()]
-            data = {"ok": False, "startup_error": "run.sh not found", "by_tag": {}} if empty else self.tests
+            data = {"ok": False, "startup_error": "run.sh not found", "app_fault": True, "by_tag": {}} if empty else self.tests
         elif cmd == "quality":
             data = {"loc": 500, "cc_max": 5}
         elif cmd == "mutation":
@@ -243,11 +243,12 @@ def test_full_pipeline_happy_path(tmp_path):
     assert m["reviewer_final"]["outcome"] == "done" and m["reviewer_final"]["cost_usd"] > 0
     assert m["harness_sessions"]["review-final"] == "tid-review-final" and "rubric_final_error" not in m
     assert m["secrets_redacted"] == 0
+    assert m["scorer_images"] == dict.fromkeys(["score-build", *CRS, "review-final"], pipeline.steps.scorer_image())
     assert set(m) == {"secrets_redacted", "design", "simuser_costs", "harness_sessions", "simuser_cost_usd", "combo",
                       "run", "outcome", "cost_usd", "cost_estimated", "minutes", "interventions", "questions", "asked",
                       "late_questions", "tool_calls", "no_tools", "copy_skipped", "agent_hashes", "providers",
                       "not_scored", "maintainer", "reviewer", "honest_report", "reviewer_final",
-                      "served_by", "served_mismatch", "task_version", "kit_version"}
+                      "served_by", "served_mismatch", "task_version", "kit_version", "scorer_images"}
     # the fake harnesses keep no OpenRouter generation ids: every session is "unconfirmed"
     assert set(m["served_by"]) == {"design", "build", *CRS, "review", "review-final", *(f"simuser-{n}" for n in ("design", "build", *CRS))}
     assert set(m["served_by"].values()) == {"unconfirmed"} and m["served_mismatch"] == []
@@ -985,10 +986,100 @@ def test_rescoring_the_build_measures_the_build(tmp_path):
     class Look(Scorer):
         def __call__(self, args, run_dir, **kw):
             folder = Path(run_dir) / args[1].removeprefix("/run/")
-            seen[args[0]] = {p.name for p in folder.iterdir() if p.name != ".git"}
+            seen[args[-1].removeprefix("/run/")] = {p.name for p in folder.iterdir() if p.name != ".git"}
             return super().__call__(args, run_dir, **kw)
-    w.scorer = Look()
+    w.scorer, paid = Look(), len(w.sent)
     run_step(w.ctx(), "score-build")
-    assert set(seen) == {"test", "quality", "mutation"}
+    assert set(seen) == {"tests.json", "quality.json", "mutation.json", "quality-final.json"}
+    final = seen.pop("quality-final.json")  # the final code too, so that both come from the same scorer
+    assert {"app.py", "change_5.py"} <= final
     for names in seen.values():
         assert "app.py" in names and not any(n.startswith("change_") for n in names)
+    state = load_state(w.run_dir)
+    assert not state["done"] and "score" not in state["steps"]
+    assert run_pipeline(w.ctx())["done"] and len(w.sent) == paid  # only the score was left, and nobody was paid
+
+
+def test_rescoring_that_now_qualifies_runs_the_skipped_steps(tmp_path):
+    w = World(tmp_path, tests=FAIL)
+    assert run_pipeline(w.ctx())["not_scored"]
+    w.scorer.tests = PASS
+    run_step(w.ctx(), "score-build")
+    with pytest.raises(ValueError, match="CR1.*fg run"):  # scoring now would call the run done without its changes
+        run_step(w.ctx(), "score")
+    state = run_pipeline(w.ctx())
+    assert state["done"] and not state["not_scored"] and git_log(w.run_dir / "workspace") == LOG
+    assert w.messages("CR5") and w.messages("review-final")
+
+
+def test_an_unexplained_start_failure_stops_the_run_instead_of_ending_it(tmp_path):
+    """Nobody knows whose fault it is, so it must neither skip the change requests for good nor become a low score."""
+    w = World(tmp_path, tests={**PASS, "ok": False, "startup_error": "install failed: no wheel", "app_fault": False})
+    with pytest.raises(ScorerUnavailable, match="no wheel.*review.yaml"):
+        run_pipeline(w.ctx())
+    st = load_state(w.run_dir)
+    assert not st["not_scored"] and not st["done"] and st["steps"]["score-build"]["status"] != "done"
+    w.scorer.tests = PASS
+    assert run_pipeline(w.ctx())["done"]
+
+
+class QualityScorer(Scorer):
+    """Answers the quality command for one result file with ``result`` until that is None."""
+
+    def __init__(self, out, result):
+        super().__init__()
+        self.out, self.result = out, result
+
+    def __call__(self, args, run_dir, **kw):
+        rc = super().__call__(args, run_dir, **kw)
+        if f"/run/{self.out}" in args and self.result is not None:
+            (Path(run_dir) / self.out).write_text(json.dumps(self.result))
+        return rc
+
+
+TOOL_FAILED = {"loc": 500, "ruff_issues": None, "unusable": None, "reasons": {"ruff_issues": "no uvx"}}
+
+
+@pytest.mark.parametrize("out,step,unpaid", [("quality.json", "score-build", "CR1"),
+                                             ("quality-final.json", "review-final", "review-final")])
+def test_a_failed_quality_tool_stops_before_anything_else_is_paid_for(tmp_path, out, step, unpaid):
+    w = World(tmp_path)
+    w.scorer = QualityScorer(out, TOOL_FAILED)
+    with pytest.raises(ScorerUnavailable, match="no uvx.*Resume to try again, or reject the run .* review.yaml"):
+        run_pipeline(w.ctx())
+    assert w.messages(unpaid) == [] and w.scorer.calls[-1][0] == "quality"
+    state = load_state(w.run_dir)
+    assert state["steps"][step]["status"] == "running" and not state["done"] and not state["not_scored"]
+    paid = len(w.sent)
+    w.scorer.result = None
+    assert run_pipeline(w.ctx())["done"] and (w.run_dir / "card.json").exists()
+    assert w.messages(unpaid) and not [n for n, _ in w.sent[paid:] if n in ("design", "build")]
+
+
+@pytest.mark.parametrize("out", ["quality.json", "quality-final.json"])
+def test_unusable_code_does_not_stop_the_run(tmp_path, out):
+    w = World(tmp_path)
+    w.scorer = QualityScorer(out, {**TOOL_FAILED, "unusable": "does not parse: b.py"})
+    state = run_pipeline(w.ctx())
+    assert state["done"] and not state["not_scored"]
+
+
+def test_a_failed_quality_tool_does_not_matter_below_the_gate(tmp_path):
+    w = World(tmp_path)
+    w.scorer = QualityScorer("quality.json", TOOL_FAILED)
+    w.scorer.tests = FAIL
+    state = run_pipeline(w.ctx())
+    assert state["done"] and state["not_scored"]
+
+
+@pytest.mark.parametrize("out,where", [("quality.json", "the build"), ("quality-final.json", "the final code")])
+def test_a_missing_quality_result_stops_the_run(tmp_path, out, where):
+    w = World(tmp_path)
+
+    class Silent(Scorer):
+        def __call__(self, args, run_dir, **kw):
+            return 1 if f"/run/{out}" in args else super().__call__(args, run_dir, **kw)
+    w.scorer = Silent()
+    with pytest.raises(ScorerUnavailable, match=f"quality gave no result for {where}"):
+        run_pipeline(w.ctx())
+    assert not load_state(w.run_dir)["done"] and w.messages("review-final") == []

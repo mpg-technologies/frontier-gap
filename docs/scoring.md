@@ -24,9 +24,15 @@ A scoring problem never becomes a low score. `scorecard.json` has one of these s
 | Status | Meaning |
 |---|---|
 | `scored` | Everything needed was measured |
-| `below gate` | The build failed the 90% entry check: a real result |
+| `below gate` | The build failed the 90% entry check or does not start: a real result |
 | `invalid` | A model step crashed or the wrong provider served it, so the run says nothing about the model |
 | `incomplete` | Something could not be measured. `reason` says what |
+
+**Broken apps are results.** Each start is tried twice. If a build does not start, or asks for packages that do not exist,
+it is `below gate`. If a change request breaks the app, that stage gets zero for change correctness, regression avoidance
+and footprint, and later stages are scored as usual. If the final app is broken, the final half of correctness and
+acceptance is zero too. If the hidden tests run out of time twice, the tests the app never answered count as failed. The
+run stops instead when the scorer failed or the cause is unclear, such as a package without a prebuilt wheel.
 
 `fg compare` lists invalid and incomplete runs with their reasons and leaves them out of every mean.
 
@@ -72,23 +78,25 @@ uv run python -m fg compare runs --expanded --batch 2026-12-26-a --batch 2026-12
 uv run python -m fg compare runs --expanded --task 2                                      # all batches combined
 ```
 
-Two batches of the same combination should tie. If they do not, something other than the model setup changed, such as
-the provider or the kit. Combine batches to narrow the margins. Runs saved before batches, or started with plain
+Two batches of the same combination should rarely come out `different`. If they do, check whether something other than
+the model setup changed, such as the provider or the kit. It can also be chance. Combine batches to narrow the margins. Runs saved before batches, or started with plain
 `fg run`, belong to the batch `earlier`.
 
 ## Reading a comparison
 
-The Certainty section gives each combination's mean with a 95% margin, and a verdict per pair. The margin uses the
-run-to-run spread pooled over all combinations in the comparison. A gap within its margin is a `tie`: do not rank those
-combinations. With five runs each and the usual spread of about 1.4 points, only gaps of about 2 points or more stand
-out. The verdicts do not adjust for comparing many pairs at once, so expect about one false "different" in 20 pairs.
+The first table shows delivery: the mean over every fair attempt, where a build below the gate counts as zero. Invalid
+and incomplete runs are left out and have their own columns. The score of successful runs stands beside it, without a
+verdict, because it hides how often a combination fails.
+
+Each pair then gets a verdict on delivery. The 95% margin (Welch) comes from the runs of those two combinations only.
+`different` means the gap is larger than the margin. `inconclusive` does not mean equal: the runs cannot tell the two
+apart. One run, or runs with no spread at all, give no margin. The verdicts do not adjust for comparing many pairs at
+once, so expect about one false "different" in 20 pairs.
 
 ## Points
 
 The [scoring weights](../kit/scoring/points.yaml) specify points and expected test counts.
-The 90% initial base gate remains. The report shows paired means and a separate delivery
-mean that assigns zero to below-gate builds and excludes incomplete measurements.
-Check failed attempts for infrastructure issues before interpreting delivery.
+The 90% initial base gate remains. Check failed attempts for infrastructure issues before interpreting delivery.
 
 | Area | Points | Calculation |
 |---|---:|---|
@@ -101,7 +109,9 @@ Check failed attempts for infrastructure issues before interpreting delivery.
 | Test strength | 10 | 4 for raw initial mutation percentage, 4 for common fault detection, 2 for regression test effectiveness |
 
 The raw mutation percentage has no 80% ceiling. Missing tests receive zero
-for mutation. Submitted tests that fail in the scorer leave the run incomplete until someone checks why. Unavailable measurements leave a run incomplete. Historical data inherits the
+for mutation. A mutation that crashes the test process twice is left out, and so is one that
+runs out of time twice when the original code is too slow as well. More than 5% left out make the run incomplete. A
+mutation that hangs while the original code still finishes counts as caught. Submitted tests that fail in the scorer leave the run incomplete until someone checks why. Unavailable measurements leave a run incomplete. Historical data inherits the
 original mutation runner's treatment of timeouts and hidden test execution. Inventory checks
 cannot retrospectively prove every test ran. Static and footprint anchors use the original benchmarks.
 
@@ -157,10 +167,17 @@ scorecard. More than two unmeasured faults out of 16 make the run incomplete, an
 than two earlier faults that could not be measured again on the final code. For faults exercised by the control, the worker replays the suite with one
 altered API response behavior at a time. A detection requires a new test-call failure in
 a test that encountered the altered behavior. Failures already present in the control earn
-no credit. Test setup failures alone do not count as detections. Unexpected collection,
-execution and timeout errors fail the measurement. Inspect per-stage results in
+no credit. Test setup failures alone do not count as detections. If the project's own tests cannot load or finish at a
+stage, they catch nothing there when the app is broken too. When the app does start, the run is `incomplete` until someone
+checks and records `own_tests_fail`. Other execution and timeout errors fail the measurement. Inspect per-stage results in
 `stage-evidence/` and the combined `test-evidence.json` under each run.
-Use the same probe version and scorer image for comparisons.
+While a replay is unfinished, `acceptance-replay/PENDING` marks it, and `fg batch list` shows the batch as "needs scoring".
+Runs rejected in `review.yaml` are not measured.
+
+`fg compare` refuses runs measured with different probes or images. It compares the image of each measurement (the
+build's, each change request's, the final code's and the evidence) and names the free command that repeats it. Repeating
+`score-build` also repeats the static checks on the final code, and `score` then has to run again. A run whose image was
+never recorded is listed under "Not verified". A finished run without a `card.json` is compared too, not skipped.
 
 | Measurement | Points | Denominator |
 |---|---:|---|

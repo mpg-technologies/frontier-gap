@@ -213,6 +213,9 @@ def _reset(ctx: RunContext, names: list[str]) -> None:
                 steps._export(ws, "agent-design", work / "main")
         elif name == "score-build":
             ctx.state["not_scored"] = False
+            # The score is out of date, and steps skipped because the old build failed may be needed now.
+            for other in [s for s, e in ctx.state["steps"].items() if s == "score" or e.get("skipped")]:
+                ctx.state["steps"].pop(other)
         elif name in CRS:
             i = CRS.index(name)
             _rewind(ws, "agent-build" if i == 0 else CRS[i - 1], CRS[i:])
@@ -289,6 +292,9 @@ def _finish(ctx: RunContext) -> None:
 
 def run_step(ctx: RunContext, step: str) -> None:
     _check_step(step)
+    left = [s for s in STEPS[:-1] if ctx.state["steps"].get(s, {}).get("status") != "done"]
+    if step == "score" and left:  # scoring marks the run as done
+        raise ValueError(f"{ctx.run_id} cannot be scored: {', '.join(left)} not done. Finish it with `fg run`")
     ctx.report_progress("setting up containers")
     ctx.containers.ensure_run(ctx.run_id)
     _run_step(ctx, step)

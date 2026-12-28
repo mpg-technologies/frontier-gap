@@ -6,23 +6,27 @@ import pytest
 from fg import packages
 
 
+def _is_install(argv):
+    return "uv pip install" in argv[-1]
+
+
 class FakePodman:
     """Answers installs: offline ones succeed only when ``in_image``; downloads succeed unless ``broken``."""
 
-    def __init__(self, in_image=False, broken=False):
-        self.in_image, self.broken, self.calls = in_image, broken, []
+    def __init__(self, in_image=False, broken=False, stderr="no such version"):
+        self.in_image, self.broken, self.stderr, self.calls = in_image, broken, stderr, []
 
     def __call__(self, argv, **kw):
         self.calls.append(argv)
         failed = False
-        if packages.INSTALL in argv:
+        if _is_install(argv):
             offline = argv[argv.index("--network") + 1] == "none"
             failed = not self.in_image if offline else self.broken
-        return subprocess.CompletedProcess(argv, int(failed), "", "no such version" if failed else "")
+        return subprocess.CompletedProcess(argv, int(failed), "", self.stderr if failed else "")
 
     @property
     def installs(self):
-        return [a for a in self.calls if packages.INSTALL in a]
+        return [a for a in self.calls if _is_install(a)]
 
 
 @pytest.fixture
@@ -74,7 +78,7 @@ def test_included_requirements_files_come_along(app, monkeypatch):
     seen = []
 
     def spy(argv, **kw):
-        if packages.INSTALL in argv:
+        if _is_install(argv):
             folder = next(m for m in argv if m.endswith(f":{packages.PROJECT}:ro")).split(":")[0]
             seen.append({p.relative_to(folder).as_posix() for p in Path(folder).rglob("*") if p.is_file()})
         return fake(argv, **kw)
@@ -102,3 +106,44 @@ def test_failed_download_is_an_error_and_is_retried(app, monkeypatch):
     assert "network" in fake.calls[-1] and "rm" in fake.calls[-1] and list(packages.STORE.iterdir()) == []
     fake.broken = False
     assert packages.package_args(app, "img")
+
+
+def test_impossible_requirements_are_the_projects_fault(app, monkeypatch):
+    use(monkeypatch, broken=True, stderr="No solution found: fastapi==9.9.9 does not exist")
+    with pytest.raises(packages.RequirementsUnsatisfiable, match="does not exist"):
+        packages.package_args(app, "img")
+
+
+def test_a_conflict_with_the_scorers_tools_is_not_the_projects_fault(app, monkeypatch):
+    use(monkeypatch, broken=True, stderr=f"{packages.PROJECT_OK}\nNo solution found: anyio conflicts with httpx")
+    with pytest.raises(packages.PackagesUnavailable, match="conflict with the test tools the scorer adds") as e:
+        packages.package_args(app, "img")
+    assert not isinstance(e.value, packages.RequirementsUnsatisfiable) and "anyio" in str(e.value)
+
+
+def test_a_network_failure_while_adding_the_tools_is_not_called_a_conflict(app, monkeypatch):
+    use(monkeypatch, broken=True, stderr=f"{packages.PROJECT_OK}\nFailed to fetch: https://pypi.org/simple/httpx/")
+    with pytest.raises(packages.PackagesUnavailable, match="could not download"):
+        packages.package_args(app, "img")
+
+
+def test_without_the_tools_only_the_projects_own_packages_are_installed(app, monkeypatch):
+    fake = use(monkeypatch)
+    with_tools = packages.package_args(app, "img")
+    assert all("pytest httpx" in a[-1] for a in fake.installs)
+    before = len(fake.installs)
+    alone = packages.package_args(app, "img", tools=False)
+    assert not any("pytest httpx" in a[-1] for a in fake.installs[before:]) and len(fake.installs) == before + 2
+    assert alone[1] != with_tools[1]  # never share a download
+
+
+def test_the_install_script_says_when_the_projects_own_packages_are_in(tmp_path):
+    """The real script, with a uv that fails once the test tools are added."""
+    uv = tmp_path / "uv"
+    uv.write_text('#!/bin/sh\ncase "$*" in *httpx*) echo clash >&2; exit 1;; esac\n')
+    uv.chmod(0o755)
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin"}
+    whole, alone = (subprocess.run(["sh", "-c", s], env=env, capture_output=True, text=True)
+                    for s in (packages.INSTALL + packages.INSTALL_TOOLS, packages.INSTALL))
+    assert whole.returncode == 1 and whole.stderr.split() == [packages.PROJECT_OK, "clash"]
+    assert alone.returncode == 0

@@ -5,10 +5,10 @@ from statistics import mean
 
 import yaml
 
-from fg.run_artifacts import ACCEPTANCE_REPLAY, TEST_EVIDENCE, saved_artifact
+from fg.run_artifacts import ACCEPTANCE_REPLAY, REPLAY_PENDING, TEST_EVIDENCE, saved_artifact
 from fg.score import CRS, WEIGHTS, points, score as score_v1
 from fg.run_artifacts import task_version
-from fg.validity import invalid_reason, read_review
+from fg.validity import invalid_reason, read_review, unconfirmed_sessions
 
 CONFIG = WEIGHTS.with_name("points.yaml")
 QUALITY = ("static_quality", "design_rubric", "code_rubric")
@@ -42,6 +42,11 @@ def _check(hidden, expected):
         raise ValueError("inconsistent test inventory")
 
 
+def _nothing_works(expected):
+    """The results of an app that does not start: every test it should pass fails."""
+    return {"passed": 0, "total": sum(expected.values()), "by_tag": {k: {"passed": 0, "total": n} for k, n in expected.items()}}
+
+
 def _percent(value):
     if type(value) not in (int, float) or not 0 <= value <= 100:
         raise ValueError("expected a percentage in [0,100]")
@@ -65,33 +70,45 @@ def _stages(root, initial, cfg, expected, anchors, evidence):
     # eligible for regression tracking once they have passed at least once.
     never_passed = set(initial["failed"])
     stages = {}
-    suite = None
-    counts = None
+    if cfg["replay"] and (root / ACCEPTANCE_REPLAY / REPLAY_PENDING).exists():
+        raise ValueError("the acceptance replay is not finished: run `fg evidence RUN --acceptance`")
+    footprints = {cr: _read(root, f"footprint-{cr}.json") for cr in CRS}
+    results = {cr: _read(root, ACCEPTANCE_REPLAY, f"{cr}.json") if cfg["replay"] else footprints[cr]["hidden"] for cr in CRS}
+    if cfg["replay"]:
+        if len({(h["identity"]["suite"], h["identity"].get("image")) for h in results.values()}) != 1:
+            raise ValueError("mixed acceptance inventories")
+        if any(h["identity"]["commit"] != evidence["stages"][cr]["identity"]["commit"] for cr, h in results.items()):
+            raise ValueError("acceptance and fault probes used different tags")
+    started = [cr for cr in CRS if not (results[cr] or {}).get("app_fault")]
+    expanded = cfg["replay"] or not started or (
+        results[started[0]]["by_tag"][f"cr:{started[0]}"]["total"] == cfg["expanded_changes"][started[0]])
+    counts = cfg["expanded_changes"] if expanded else cfg["changes"]
+    working = initial["passed"]  # tests passing when the app last started
+    unseen = set()  # tests of changes made while the app did not start: they have never passed either
     for cr in CRS:
-        f = _read(root, f"footprint-{cr}.json")
-        h = f["hidden"]
-        if cfg["replay"]:
-            h = _read(root, ACCEPTANCE_REPLAY, f"{cr}.json")
-            if suite is not None and h["identity"]["suite"] != suite:
-                raise ValueError("mixed acceptance inventories")
-            suite = h["identity"]["suite"]
-            if h["identity"]["commit"] != evidence["stages"][cr]["identity"]["commit"]:
-                raise ValueError("acceptance and fault probes used different tags")
+        f, h = footprints[cr], results[cr]
         tag = f"cr:{cr}"
-        if counts is None:
-            expanded = cfg["replay"] or h["by_tag"][tag]["total"] == cfg["expanded_changes"][cr]
-            counts = cfg["expanded_changes"] if expanded else cfg["changes"]
         prior = set(expected)
         expected[tag] = counts[cr]
+        tests = (_test_change(f["changed"]) if evidence is None else
+                 _measured(evidence["maintenance_tests"][cr]))
+        if cr not in started:
+            unseen.add(tag)
+            h = {**h, **_nothing_works(expected)}
+            stages[cr] = {"passed": 0, "total": expected[tag], "change_correctness": 0, "regression_avoidance": 0,
+                          "regressions": working, "maintenance_tests": tests, "footprint": 0,
+                          "broken": h["startup_error"].splitlines()[0]}
+            continue
         _check(h, expected)
+        working = h["passed"]
         failed = set(h["failed"])
+        never_passed.update(t for t in failed if unseen.intersection(h["failed_tags"][t]))
+        unseen.clear()
         lost = [t for t in failed - never_passed if prior.intersection(h["failed_tags"][t])]
         never_passed.intersection_update(failed)
         never_passed.update(t for t in failed if tag in h["failed_tags"][t])
         size = mean(points(f[k], **anchors[k][cr]) for k in ("src_files", "src_lines"))
         passed = h["by_tag"][tag]["passed"]
-        tests = (_test_change(f["changed"]) if evidence is None else
-                 _measured(evidence["maintenance_tests"][cr]))
         stages[cr] = {
             "passed": passed, "total": expected[tag],
             "change_correctness": 100 * passed / expected[tag],
@@ -99,8 +116,24 @@ def _stages(root, initial, cfg, expected, anchors, evidence):
             "regressions": len(lost),
             "maintenance_tests": tests,
             "footprint": size * passed / expected[tag],
+            **({"timed_out": True} if h.get("timed_out") else {}),
         }
     return stages, h
+
+
+def _record_images(card, scorer, evidence, replayed):
+    """The image behind each measurement this score uses, and the measurements whose image was never recorded. Replayed
+    results replace those of the change requests' own scoring."""
+    found = {k: scorer.get(k) for k in ("score-build", *(() if replayed else CRS), "review-final")}
+    if evidence:
+        found["evidence"] = evidence["stages"]["agent-build"]["identity"]["image"] if "stages" in evidence else None
+    if replayed:
+        found["acceptance"] = replayed["identity"].get("image")
+        if found["acceptance"] and found.get("evidence") and found["acceptance"] != found["evidence"]:
+            raise ValueError("the acceptance replay and the fault probes used different images: repeat `fg evidence RUN` "
+                             "and `fg evidence RUN --acceptance`")
+    card["images"] = {k: v for k, v in found.items() if v}
+    card["unrecorded_images"] = [k for k, v in found.items() if not v]
 
 
 def _measure(root, v1, cfg, expected, initial, historical, card):
@@ -125,7 +158,17 @@ def _measure(root, v1, cfg, expected, initial, historical, card):
                              f"({', '.join(lost)}); this is a gap in the scorer, not a low score")
     stages, final = _stages(root, initial, cfg, expected, anchors, evidence)
     card["stages"] = stages
-    if cfg["replay"]:
+    if evidence and "stages" in evidence:
+        # When the app itself does not start or stops answering, its own tests failing with it is the model's result.
+        down = {s for s, r in stages.items() if r.get("broken") or r.get("timed_out")}
+        unloaded = [f"{s}: {r['broken']}" for s, r in evidence["stages"].items() if r.get("broken") and s not in down]
+        if unloaded and "own_tests_fail" not in read_review(root):
+            raise ValueError(f"the app starts but its own tests cannot run in the scorer ({'; '.join(unloaded)}). If the "
+                             "tests are really broken, say so under own_tests_fail in review.yaml")
+    _record_images(card, v1["scorer_images"], evidence, final if cfg["replay"] else None)
+    if all(s.get("broken") for s in stages.values()) and not cfg["replay"]:
+        card["suite"] = None  # no result says which tests ran
+    elif cfg["replay"]:
         card["suite"] = final["identity"]["suite"]
     else:
         card["suite"] = "original" if stages["CR1"]["total"] == cfg["changes"]["CR1"] else "expanded"
@@ -176,6 +219,11 @@ def _measure(root, v1, cfg, expected, initial, historical, card):
     card["status"] = "scored"
 
 
+def _folder_number(root):
+    name = root.resolve().name
+    return int(name) if name.isdigit() else name
+
+
 def score(root, *, historical=False, replay=False):
     root = Path(root)
     cfg = yaml.safe_load(CONFIG.read_text())
@@ -185,8 +233,9 @@ def score(root, *, historical=False, replay=False):
     v1 = score_v1(root)
     meta = v1["recorded"]
     profile = "historical" if historical else "expanded" if replay else "measured"
-    card = {"profile": profile, "task": task_version(root), "combo": meta["combo"],
-            "run": meta["run"], "v1": v1["total"], "total": None, "status": "incomplete"}
+    card = {"profile": profile, "task": task_version(root),
+            "combo": meta["combo"] or root.resolve().parent.name, "run": meta["run"] or _folder_number(root), "v1": v1["total"], "total": None, "status": "incomplete"}
+    card["unconfirmed"] = unconfirmed_sessions(root)
     try:
         invalid = invalid_reason(root)
     except ValueError as exc:
@@ -198,6 +247,11 @@ def score(root, *, historical=False, replay=False):
     expected = {"base": cfg["base"], **{f"ambiguity:{k}": n for k, n in cfg["topics"].items()}}
     try:
         initial = _read(root, "tests.json")
+        built = v1["scorer_images"].get("score-build")  # all that a build below the gate was measured with
+        card.update(images={"score-build": built} if built else {}, unrecorded_images=[] if built else ["score-build"])
+        if initial.get("app_fault"):
+            card.update(status="below gate", reason=initial["startup_error"])
+            return card
         _check(initial, expected)
         if initial["by_tag"]["base"]["passed"] / cfg["base"] < cfg["entry_bar"]:
             card["status"] = "below gate"

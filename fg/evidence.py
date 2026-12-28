@@ -10,9 +10,10 @@ from fg import PRIVATE
 from fg.eval.scorer import ISOLATED, _podman
 from fg.eval.steps import _export
 from fg.harness.images import image_tag
-from fg.packages import package_args
-from fg.run_artifacts import package_pins, ACCEPTANCE_REPLAY, SCORECARD, STAGE_EVIDENCE, TEST_EVIDENCE, saved_artifact
+from fg.packages import RequirementsUnsatisfiable, package_args
+from fg.run_artifacts import package_pins, ACCEPTANCE_REPLAY, REPLAY_PENDING, SCORECARD, STAGE_EVIDENCE, TEST_EVIDENCE, saved_artifact
 from fg.score import CRS
+from fg.validity import rejected
 
 PROBE = PRIVATE / "effectiveness"
 STAGES = ["agent-build", *CRS]
@@ -76,9 +77,12 @@ def measure(root, stage, image, digest, connection=None):
             return row
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         _export(ws, ref, Path(tmp))
+        try:
+            packages = package_args(Path(tmp), image, connection, package_pins(root))
+        except RequirementsUnsatisfiable:
+            packages = ["-e", "FG_REQUIREMENTS_BROKEN=1"]
         cmd = [*_podman(connection), "run", "--rm", "--network", "none", "--memory", "2g", "--cpus", "2",
-               "-v", f"{Path(tmp).resolve()}:/snapshot:ro", "-v", f"{PROBE}:/probe:ro",
-               *package_args(Path(tmp), image, connection, package_pins(root)), image, "python", "/probe/worker.py", stage]
+               "-v", f"{Path(tmp).resolve()}:/snapshot:ro", "-v", f"{PROBE}:/probe:ro", *packages, image, "python", "/probe/worker.py", stage]
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=2400)
         if proc.returncode:
             raise RuntimeError(f"{root}/{stage}: {proc.stderr[-1200:]}")
@@ -106,21 +110,34 @@ def collect(root, connection=None):
 
 
 def _refresh(run_dir):
-    """Replace a saved scorecard that says incomplete, now that its evidence is there."""
+    """Replace a scorecard that is missing or says incomplete, now that its evidence is there."""
     from fg import scoring
     path = saved_artifact(run_dir, SCORECARD)
-    if path.is_file() and json.loads(path.read_text()).get("status") == "incomplete":
+    if not path.is_file() or json.loads(path.read_text()).get("status") == "incomplete":
         card = json.dumps(scoring.score(run_dir), indent=2)
         (run_dir / SCORECARD).with_suffix(".tmp").write_text(card)
         (run_dir / SCORECARD).with_suffix(".tmp").replace(run_dir / SCORECARD)
 
 
+def _passed_entry(run_dir):
+    from fg import score
+    path = run_dir / "card.json"
+    return (json.loads(path.read_text()) if path.is_file() else score.score(run_dir))["entry_bar"]
+
+
 def batch(root, jobs, acceptance=False, connection=None, name=None):
-    roots = [root] if (root / "workspace").is_dir() else [
-        p.parent for p in sorted(root.glob("*/*/card.json")) if json.loads(p.read_text())["entry_bar"]]
+    from fg.batches import batch_of, finished_runs
+    single = (root / "workspace").is_dir()
+    roots = [root] if single else finished_runs(root)
     if name is not None:
-        from fg.batches import batch_of
         roots = [d for d in roots if batch_of(d) == name]
+    # Choose before reading any result: a damaged run that does not count must not stop the others.
+    if roots and not (roots := [d for d in roots if not rejected(d)]):
+        print("every run was rejected in review.yaml, so there is nothing to measure")
+        return 0
+    if not single:
+        roots = [d for d in roots if _passed_entry(d)]
+    if name is not None:
         if not roots:
             print(f"no runs of batch {name} passed the entry bar, so there is nothing to measure")
             return 0
@@ -145,6 +162,9 @@ def batch(root, jobs, acceptance=False, connection=None, name=None):
 def replay(root, connection=None):
     """Keep remeasured acceptance results separate from the original footprints."""
     ws = root / "workspace"
+    pending = root / ACCEPTANCE_REPLAY / REPLAY_PENDING
+    pending.parent.mkdir(exist_ok=True)
+    pending.touch()
     digest = hashlib.sha256(b"".join(p.read_bytes() for p in sorted((PRIVATE / "hidden_tests").glob("*.py")))).hexdigest()
     image = _image_id(connection)
     for i, cr in enumerate(CRS, 1):
@@ -156,18 +176,31 @@ def replay(root, connection=None):
             continue
         with tempfile.TemporaryDirectory(dir=root) as tmp:
             _export(ws, ref, Path(tmp))
-            cmd = [*_podman(connection), "run", "--rm", "--network", "none", "--memory", "2g", "--cpus", "2",
-                   *ISOLATED, "-v", f"{Path(tmp).resolve()}:/snapshot:ro",
-                   "-v", f"{Path(__file__).parent.resolve()}:/kit/fg:ro",
-                   "-v", f"{PRIVATE}/hidden_tests:/kit/hidden:ro", *package_args(Path(tmp), image, connection, package_pins(root)),
-                   image, "python", "-m", "fg", "test",
-                   "/snapshot", "--tests", "/kit/hidden", "--crs", ",".join(CRS[:i])]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=720)
-            if proc.returncode:
-                raise RuntimeError(f"{root}/{cr}: {proc.stderr[-900:]} {proc.stdout[:350]}")
-            record = dict(json.loads(proc.stdout), identity=identity)
+            record = _replay_one(Path(tmp), i, image, connection, package_pins(root), f"{root}/{cr}")
         path = root / ACCEPTANCE_REPLAY / name
-        path.parent.mkdir(exist_ok=True)
-        path.with_suffix(".tmp").write_text(json.dumps(record, indent=2))
+        path.with_suffix(".tmp").write_text(json.dumps(dict(record, identity=identity), indent=2))
         path.with_suffix(".tmp").replace(path)
+    pending.unlink()
     return {"acceptance": "complete"}
+
+
+def _replay_one(app, crs, image, connection, pins, where):
+    """The hidden tests' result for one snapshot. An app that does not start is a result; a scorer fault is not."""
+    try:
+        packages = package_args(app, image, connection, pins, tools=False)
+    except RequirementsUnsatisfiable as exc:
+        return {"ok": False, "app_fault": True, "infrastructure": False, "startup_error": f"dependency install failed: {exc}",
+                "total": 0, "passed": 0, "by_tag": {}, "failed": [], "failed_tags": {}}
+    cmd = [*_podman(connection), "run", "--rm", "--network", "none", "--memory", "2g", "--cpus", "2",
+           *ISOLATED, "-v", f"{app.resolve()}:/snapshot:ro",
+           "-v", f"{Path(__file__).parent.resolve()}:/kit/fg:ro",
+           "-v", f"{PRIVATE}/hidden_tests:/kit/hidden:ro", *packages, image, "python", "-m", "fg", "test",
+           "/snapshot", "--tests", "/kit/hidden", "--crs", ",".join(CRS[:crs])]
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1500)  # two tries of the suite's own limit
+    try:
+        record = json.loads(proc.stdout) if proc.returncode in (0, 1) else None
+    except ValueError:
+        record = None
+    if not record or not (record["ok"] or record["app_fault"]):
+        raise RuntimeError(f"{where}: {(record or {}).get('startup_error') or proc.stderr[-900:]} {proc.stdout[:350]}")
+    return record

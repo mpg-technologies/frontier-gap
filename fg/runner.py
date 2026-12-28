@@ -74,6 +74,14 @@ def _install_fault(e: subprocess.CalledProcessError) -> bool:
     return "network was disabled" in text or ("Failed to fetch" in text and any(h in text for h in PYPI))
 
 
+def unsatisfiable(text: str) -> bool:
+    """Whether an install failed because of what the project asks for. False when that is not certain: a package
+    without a prebuilt wheel, for example, may have worked where the project was written."""
+    if "network was disabled" in text or "Failed to fetch" in text or "wheel" in text or "source distribution" in text:
+        return False
+    return any(s in text for s in ("No solution found", "Couldn't parse requirement", "File not found"))
+
+
 def start_app(app_dir: Path, port: int, env: dict, log_path: Path) -> subprocess.Popen:
     log = open(log_path, "ab")
     return subprocess.Popen(["bash", "run.sh"], cwd=app_dir, env=app_env(app_dir, port, env), stdout=log,
@@ -164,15 +172,23 @@ def staged(app_dir: Path):
 
 def run_hidden_tests(app_dir: Path, crs: list[str] | None = None, tests_dir: Path = HIDDEN_TESTS,
                      timeout_s: int = 600, extra_env: dict | None = None) -> dict:
-    with staged(Path(app_dir).resolve()) as local:
-        return _run_hidden_tests(local, crs, tests_dir, timeout_s, extra_env)
+    """One bad start or hang could be the machine's doing, so it is tried again on a fresh copy; the second result stands.
+
+    ``infrastructure``: the scorer failed, so nothing was measured. ``app_fault``: the app cannot be installed or
+    started, which is a result. Neither, with a startup_error: nobody can say, so it must not become a score."""
+    for _ in range(2):
+        with staged(Path(app_dir).resolve()) as local:
+            result = _run_hidden_tests(local, crs, tests_dir, timeout_s, extra_env)
+        if not (result["app_fault"] or result["timed_out"]):
+            break
+    return result
 
 
 def _run_hidden_tests(app_dir: Path, crs: list[str] | None, tests_dir: Path, timeout_s: int,
                       extra_env: dict | None) -> dict:
     tests_dir, crs = Path(tests_dir).resolve(), crs or []
     result = {"ok": False, "startup_error": None, "pytest_tail": "", "total": 0, "passed": 0, "by_tag": {}, "failed": [], "failed_tags": {},
-              "infrastructure": False}  # True: the scorer failed, not the app
+              "infrastructure": False, "app_fault": False, "timed_out": False}
     tmp = Path(tempfile.mkdtemp(prefix="fg-run-"))  # the scorer's own; the app gets only the open log
     data_dir = sandbox.scratch("fg-data-")
     log, pidfile, results = tmp / "app.log", tmp / "app.pid", tmp / "results.json"
@@ -183,12 +199,14 @@ def _run_hidden_tests(app_dir: Path, crs: list[str] | None, tests_dir: Path, tim
     except subprocess.CalledProcessError as e:
         result["startup_error"] = f"dependency install failed: {(e.stderr or str(e))[-1500:]}"
         result["infrastructure"] = _install_fault(e)
+        result["app_fault"] = not result["infrastructure"] and unsatisfiable(e.stderr or "")
         return result
     proc = start_app(app_dir, port, env, log)
     try:
         pidfile.write_text(str(proc.pid))
         if not wait_healthy(proc, port):
             result["startup_error"] = "app did not become healthy (POST /_test/reset)\n" + _tail(log)
+            result["app_fault"] = True
             return result
         test_env = {**os.environ, **env, "FG_BASE_URL": f"http://127.0.0.1:{port}", "FG_PORT": str(port),
                     "FG_APP_DIR": str(app_dir), "FG_APP_PIDFILE": str(pidfile), "FG_APP_LOG": str(log),
@@ -202,7 +220,7 @@ def _run_hidden_tests(app_dir: Path, crs: list[str] | None, tests_dir: Path, tim
                 result["startup_error"] = f"hidden pytest exited {run.returncode}"
                 result["infrastructure"] = True
         except subprocess.TimeoutExpired:
-            result["startup_error"] = f"hidden tests timed out after {timeout_s}s"
+            result["timed_out"] = True
         data = json.loads(results.read_text()) if results.exists() else {}
     finally:
         # A restart during the tests may have replaced the process; stop whatever the pidfile names too.
@@ -210,7 +228,8 @@ def _run_hidden_tests(app_dir: Path, crs: list[str] | None, tests_dir: Path, tim
         _kill_pidfile(pidfile, proc.pid)
     _summarise(data, result)
     if result["startup_error"] is None and result["total"] == 0:
-        result["startup_error"] = "no hidden tests ran (see pytest_tail)"
+        result["startup_error"] = (f"hidden tests timed out after {timeout_s}s before any was collected"
+                                   if result["timed_out"] else "no hidden tests ran (see pytest_tail)")
         result["infrastructure"] = True
     result["ok"] = result["startup_error"] is None
     return result
@@ -229,9 +248,12 @@ def _kill_pidfile(pidfile: Path, known: int) -> None:
 
 
 def _summarise(data: dict, result: dict) -> None:
+    """Count the outcomes. The suite takes seconds and has minutes, so when it runs out of time the app stopped answering:
+    what it never answered failed. Without a time-out, a test that did not run is the scorer's fault."""
     for nodeid, entry in data.items():
-        if entry["outcome"] == "collected":
+        if entry["outcome"] == "collected" and not result.get("timed_out"):
             result["startup_error"] = "incomplete hidden test execution"
+            result["infrastructure"] = True
             continue
         if entry["outcome"] == "skipped":
             continue

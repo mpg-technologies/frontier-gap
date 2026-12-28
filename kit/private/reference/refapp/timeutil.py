@@ -38,14 +38,15 @@ def parse_local(text: str) -> datetime | None:
         value = datetime.strptime(text, "%Y-%m-%dT%H:%M")
     except (TypeError, ValueError):
         return None
-    return value
+    return value if value.isoformat(timespec="minutes") == text else None  # strptime also reads 2027-2-1T9:00
 
 
 def parse_date(text: str | None) -> date | None:
     try:
-        return date.fromisoformat(text) if isinstance(text, str) and len(text) == 10 else None
-    except ValueError:
+        value = date.fromisoformat(text)
+    except (TypeError, ValueError):
         return None
+    return value if value.isoformat() == text else None  # fromisoformat also reads 20270201 and 2027-W05-1
 
 
 def minutes(n: int) -> timedelta:

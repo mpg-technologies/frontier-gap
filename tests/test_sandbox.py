@@ -36,9 +36,9 @@ def test_mutants_are_never_written_through_links(tmp_path):
     record.write_text("kept")
     (tmp_path / "app").mkdir()
     (tmp_path / "app/m.py").symlink_to(record)
-    mutation._replace(tmp_path / "app", "m.py", "x = 1\n")
+    mutation._replace(tmp_path / "app", "m.py", b"x = 1\n")
     assert record.read_text() == "kept" and (tmp_path / "app/m.py").read_text() == "x = 1\n"
     (tmp_path / "app/pkg").symlink_to(tmp_path)
     with pytest.raises(RuntimeError, match="outside"):
-        mutation._replace(tmp_path / "app", "pkg/record.json", "forged")
+        mutation._replace(tmp_path / "app", "pkg/record.json", b"forged")
     assert record.read_text() == "kept"

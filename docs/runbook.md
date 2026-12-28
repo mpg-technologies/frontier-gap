@@ -164,7 +164,11 @@ steps, in order: `design`, `build`, `score-build`, `CR1` to `CR5`, `review`, `re
 
 **Which model served it.** `meta.yaml` records `served_by` (per session, the upstream OpenRouter reports for a
 sample of its generations, looked up from the host at the end of the run) and `served_mismatch` (sessions served
-by anything other than their role's pin). `unconfirmed` means the lookup did not answer in time.
+by anything other than their role's pin). `unconfirmed` means the lookup did not answer in time:
+that alone does not exclude the run, and `fg compare` names it under "Not verified".
+
+**After a scoring change.** `fg evidence` keeps results saved for the same commit, image and tests, even if other scorer code
+changed since. Scoring a run from an older version of the kit this way is not supported: start a new run.
 
 **The code after the change requests.** `review-final` measures the code as it stands after CR5: the static
 checks (`quality-final.json`) and a second blind review in a fresh reviewer session, with the same rubrics and no
@@ -185,7 +189,8 @@ that would give it a second chance: accept or reject the step in `review.yaml` (
 
 **Scorer faults stop the batch too.** If the scorer fails (no result, or PyPI out of reach) the run is saved and `fg
 run` exits 3. Running the same command again repeats the measurement; the model's work is kept and not paid for again.
-A project whose own requirements cannot be installed is still the model's fault. If the measurement can never work, reject
+Requirements that nothing on PyPI can meet are the model's fault and count as a broken app. If the cause is unclear, the run
+also stops. If the measurement can never work, reject
 the run under `invalid` in `review.yaml`.
 
 **Re-running a step.** `fg run-step runs/<combo>/<n> <step>` and `fg run --from-step S` refuse when step S or any

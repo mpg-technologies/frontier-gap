@@ -11,7 +11,7 @@ from statistics import mean
 
 import yaml
 
-from fg.run_artifacts import SCORECARD, TASK_VERSION, saved_artifact
+from fg.run_artifacts import ACCEPTANCE_REPLAY, REPLAY_PENDING, SCORECARD, TASK_VERSION, saved_artifact
 from fg.validity import invalid_reason, rejected
 
 EARLIER = "earlier"
@@ -28,6 +28,12 @@ def _state(run_dir: Path) -> dict:
 
 def batch_of(run_dir: Path) -> str:
     return _state(run_dir).get("batch") or EARLIER
+
+
+def finished_runs(root: Path) -> list[Path]:
+    """Every run under runs/ that has a card or says it is done: a finished run without a card must not go unnoticed."""
+    done = {p.parent for p in root.glob("*/*/state.json") if _state(p.parent).get("done")}
+    return sorted(done | {p.parent for p in root.glob("*/*/card.json")})
 
 
 def _run_dirs(combo_dir: Path) -> list[Path]:
@@ -59,15 +65,16 @@ def missing(runs: Path, batch: dict) -> dict[str, int]:
     return {c: max(0, batch["runs"] - progress(runs, batch["name"], c)[0]) for c in batch["combos"]}
 
 
+def _needs_scoring(run_dir: Path) -> bool:
+    card = saved_artifact(run_dir, SCORECARD)
+    return (not card.is_file() or json.loads(card.read_text()).get("status") == "incomplete"
+            or (run_dir / ACCEPTANCE_REPLAY / REPLAY_PENDING).exists())
+
+
 def unscored(runs: Path, batch: dict) -> list[Path]:
-    """Finished valid runs whose scorecard is incomplete. They need scoring again, which is free, not a new run."""
-    found = []
-    for d in (d for c in batch["combos"] for d in _run_dirs(runs / c)):
-        card = saved_artifact(d, SCORECARD)
-        if (batch_of(d) == batch["name"] and _state(d).get("done") and card.is_file()
-                and json.loads(card.read_text()).get("status") == "incomplete" and invalid_reason(d) is None):
-            found.append(d)
-    return found
+    """Finished valid runs without a complete scorecard or replay. They need scoring again, which is free, not a new run."""
+    return [d for c in batch["combos"] for d in _run_dirs(runs / c)
+            if batch_of(d) == batch["name"] and _state(d).get("done") and invalid_reason(d) is None and _needs_scoring(d)]
 
 
 def run_cost(meta: dict) -> float:

@@ -12,3 +12,23 @@
   file: refapp/main.py
   old: app = FastAPI(title="Room booking (reference)")
   new: "app = FastAPI(title=\"Room booking (reference)\")\n\n\n@app.middleware(\"http\")\nasync def _require_x_user(request, call_next):  # the contract says writes carry X-User\n    if request.method in (\"POST\", \"PUT\", \"DELETE\") and not request.headers.get(\"X-User\"):\n        return __import__(\"fastapi.responses\", fromlist=[\"x\"]).JSONResponse(\n            {\"error\": \"invalid_request\", \"message\": \"X-User header required\"}, status_code=400)\n    return await call_next(request)"
+
+- name: names_stored_compressed
+  stage: CR1,CR2
+  file: refapp/storage.py
+  old: '        return SqliteStore(os.environ["FG_DB_PATH"])'
+  new: |2-
+            import dataclasses
+            import zlib
+
+            class Packed(SqliteStore):  # the contract does not say how the data is stored in SQLite
+                def add_room(self, room):
+                    super().add_room(dataclasses.replace(room, name=zlib.compress(room.name.encode())))
+
+                def get_room(self, room_id):
+                    room = super().get_room(room_id)
+                    return room and dataclasses.replace(room, name=zlib.decompress(room.name).decode())
+
+                def list_rooms(self):
+                    return [dataclasses.replace(r, name=zlib.decompress(r.name).decode()) for r in super().list_rooms()]
+            return Packed(os.environ["FG_DB_PATH"])

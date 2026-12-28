@@ -4,6 +4,8 @@ from __future__ import annotations
 import calendar
 from datetime import date, timedelta
 
+from refapp.timeutil import parse_date
+
 WEEKDAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
 MAX_SPAN_DAYS = 366
 
@@ -19,11 +21,7 @@ def _weekday(name) -> int:
 
 
 def _until(repeat: dict, start: date) -> date:
-    text = repeat.get("until")
-    try:
-        until = date.fromisoformat(text) if isinstance(text, str) else None
-    except ValueError:
-        until = None
+    until = parse_date(repeat.get("until"))
     if until is None:
         raise RepeatError("until must be a date YYYY-MM-DD")
     if until < start:
@@ -65,7 +63,7 @@ def _monthly(repeat: dict, start: date, until: date) -> list[date]:
     if "weekdays" in repeat:
         raise RepeatError("weekdays is not allowed for monthly")
     week = repeat.get("week")
-    if week not in (1, 2, 3, 4, -1) or isinstance(week, bool):
+    if week not in (1, 2, 3, 4, -1) or not isinstance(week, int) or isinstance(week, bool):
         raise RepeatError("week must be 1, 2, 3, 4 or -1")
     weekday = _weekday(repeat.get("weekday"))
     out, year, month = [], start.year, start.month

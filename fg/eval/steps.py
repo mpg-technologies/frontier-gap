@@ -17,7 +17,7 @@ from fg import KIT, PRIVATE, ROOT, __version__
 from fg.eval import served
 from fg.eval.config import Budget, Role, config_hash, read_env
 from fg.eval.redact import REDACTED, scrub, scrub_obj, scrub_tree
-from fg.eval.scorer import ScorerUnavailable
+from fg.eval.scorer import ScorerUnavailable, scorer_image
 from fg.eval.simuser import classify_request, parse_answers, parse_classification
 from fg.eval.turnloop import (
     BuildPolicy, DesignPolicy, LoopState, MaintainPolicy, Policy, ReviewPolicy, SimuserFailed, drive,
@@ -407,12 +407,32 @@ def _measure(ctx: RunContext, args: list[str], out: str) -> dict | None:
     return json.loads(path.read_text()) if path.exists() else None
 
 
+def _record_image(ctx: RunContext, step: str) -> None:
+    """Which scorer measured this step: `fg compare` refuses to mix them."""
+    ctx.update_meta(scorer_images={step: scorer_image()})
+
+
+WAY_OUT = "Resume to try again, or reject the run under invalid in review.yaml"
+
+
 def _check_hidden(hidden: dict | None, where: str) -> None:
     """Stop, resumable, if the scorer failed. Only a result can say that the project itself is at fault."""
     if hidden is None:
         raise ScorerUnavailable(f"the hidden tests gave no result for {where}")
     if hidden.get("infrastructure"):
         raise ScorerUnavailable(f"the hidden tests could not run for {where}: {hidden['startup_error']}")
+    if hidden.get("startup_error") and not hidden.get("app_fault"):
+        raise ScorerUnavailable(f"it is unclear whether the project or the scorer is at fault for {where}: "
+                                f"{hidden['startup_error']}. {WAY_OUT}")
+
+
+def _check_quality(q: dict | None, where: str) -> None:
+    """Stop, resumable, if a quality tool failed. On code that cannot be used the tools may fail: it scores zero."""
+    if q is None:
+        raise ScorerUnavailable(f"quality gave no result for {where}")
+    if q.get("reasons") and q.get("unusable") is None:
+        failed = "; ".join(dict.fromkeys(q["reasons"].values()))  # one tool gives several metrics
+        raise ScorerUnavailable(f"quality tools failed for {where}: {failed}. {WAY_OUT}")
 
 
 def score_build(ctx: RunContext) -> None:
@@ -422,10 +442,16 @@ def score_build(ctx: RunContext) -> None:
     source = f"/run/work/{BUILD_TREE}"
     tests = _measure(ctx, ["test", source], "tests.json")
     _check_hidden(tests, "the build")
+    _record_image(ctx, "score-build")
     reason = entry_reason(tests, yaml.safe_load(WEIGHTS.read_text())["entry_bar"])
-    for cmd in ("quality", "mutation"):
-        if _measure(ctx, [cmd, source], f"{cmd}.json") is None and reason is None:
-            raise ScorerUnavailable(f"{cmd} gave no result for the build")
+    quality = _measure(ctx, ["quality", source], "quality.json")
+    if reason is None:
+        _check_quality(quality, "the build")
+    if _measure(ctx, ["mutation", source], "mutation.json") is None and reason is None:
+        raise ScorerUnavailable("mutation gave no result for the build")
+    final = ctx.state["steps"].get("review-final", {})
+    if final.get("status") == "done" and not final.get("skipped"):  # both halves of static quality from one scorer
+        measure_final_quality(ctx)
     ctx.state["not_scored"] = reason is not None
     ctx.update_meta(not_scored=reason is not None, **({"not_scored_reason": reason} if reason else {}))
 
@@ -452,6 +478,7 @@ def maintain(ctx: RunContext, cr: str) -> None:
     result = _measure(ctx, ["footprint", "/run/workspace", prev, cr, "--crs", ",".join(CRS[:i + 1])],
                       f"footprint-{cr}.json")
     _check_hidden((result or {}).get("hidden"), cr)
+    _record_image(ctx, cr)
 
     record = {"outcome": entry["outcome"], "cost_usd": round(st.cost_usd, 6),
               "cost_estimated": _estimated(ctx.maintainer, st),
@@ -583,14 +610,19 @@ def review(ctx: RunContext) -> None:
     ctx.drop_meta(*(["honest_report_raw"] if value is not None else []), *([] if error else ["rubric_error"]))
 
 
-def review_final(ctx: RunContext) -> None:
-    """The code after the last change request: the static checks, then a second blind review in a fresh session.
-    Reported beside the build's scores, never part of the total."""
+def measure_final_quality(ctx: RunContext) -> None:
+    """The static checks on the code after the last change request."""
     tree = ctx.run_dir / "work" / FINAL_TREE
     shutil.rmtree(tree, ignore_errors=True)
     _export(ctx.run_dir / "workspace", CRS[-1], tree)
-    if _measure(ctx, ["quality", f"/run/work/{FINAL_TREE}"], "quality-final.json") is None:
-        raise ScorerUnavailable("quality gave no result for the final code")
+    _check_quality(_measure(ctx, ["quality", f"/run/work/{FINAL_TREE}"], "quality-final.json"), "the final code")
+    _record_image(ctx, "review-final")
+
+
+def review_final(ctx: RunContext) -> None:
+    """The code after the last change request: the static checks, then a second blind review in a fresh session.
+    Reported beside the build's scores, never part of the total."""
+    measure_final_quality(ctx)
     entry, st, error = _review_session(ctx, "review-final", CRS[-1], honest=False)
     ctx.replace_meta(reviewer_final=_review_record(entry, st))
     ctx.update_meta(harness_sessions={"review-final": st.harness_session_id},

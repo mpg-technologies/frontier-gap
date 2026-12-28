@@ -102,16 +102,25 @@ def needs(cr: str):
     return [pytest.mark.tag(f"cr:{cr}"), pytest.mark.skipif(cr not in CRS, reason=f"{cr} not active")]
 
 
-def restart_app() -> None:
-    """Stop and start the app process (lifecycle only; never touches app code). Data is NOT reset."""
+def stop_app() -> None:
+    from pathlib import Path
+
+    from fg.runner import stop_app_pid
+
+    stop_app_pid(int(Path(os.environ["FG_APP_PIDFILE"]).read_text()))
+
+
+def restart_app(db=None) -> None:
+    """Stop and start the app process (lifecycle only; never touches app code). Data is NOT reset.
+    ``db``: another FG_DB_PATH to start it with."""
     import time
     from pathlib import Path
 
-    from fg.runner import start_app, stop_app_pid
+    from fg.runner import start_app
 
+    stop_app()
     pidfile = Path(os.environ["FG_APP_PIDFILE"])
-    stop_app_pid(int(pidfile.read_text()))
-    env = {k: os.environ[k] for k in ("FG_CRS", "FG_DB_PATH")}
+    env = {"FG_CRS": os.environ["FG_CRS"], "FG_DB_PATH": str(db or os.environ["FG_DB_PATH"])}
     proc = start_app(Path(os.environ["FG_APP_DIR"]), int(os.environ["FG_PORT"]), env, Path(os.environ["FG_APP_LOG"]))
     pidfile.write_text(str(proc.pid))
     deadline = time.monotonic() + 20

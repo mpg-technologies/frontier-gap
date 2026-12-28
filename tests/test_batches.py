@@ -23,6 +23,8 @@ def add(root, combo, n, batch=None, done=True, cost=0.2, **meta):
     (d / "meta.yaml").write_text(yaml.safe_dump({
         "cost_usd": cost, "simuser_cost_usd": 0.1, "maintainer": {"CR1": {"cost_usd": 0.1}},
         "reviewer": {"cost_usd": 0.2}, "reviewer_final": {"cost_usd": 0.2}, **meta}))
+    if done:
+        (d / "scorecard.json").write_text('{"status": "scored"}')
     return d
 
 
@@ -105,6 +107,8 @@ def test_a_finished_run_without_a_score_needs_scoring_not_a_new_run(tmp_path, ca
     new = start(tmp_path, count=1)
     add(tmp_path, "x", 2, new["name"])
     assert batches.missing(tmp_path, old) == {"x": 0} and batches.unscored(tmp_path, old) == [d]
+    (d / "scorecard.json").unlink()
+    assert batches.unscored(tmp_path, old) == [d]  # no scorecard at all is no score either
     assert start(tmp_path, combos=(), count=None, resume="", yes=False) == old  # free: nobody is asked
     assert "1 finished run has no score" in capsys.readouterr().err
     monkeypatch.setattr(pipeline, "RUNS", tmp_path)

@@ -40,6 +40,8 @@ def _mean(values: list[float]) -> float | None:
 def static_quality(q: dict | None, w: dict, ref_loc: int, name: str = "quality.json") -> dict:
     if q is None:
         return _area(None, False, f"{name} missing")
+    if q.get("unusable"):  # whatever the tools made of it
+        return _area(0.0, True, q["unusable"])
     kloc = max(q.get("loc") or 0, 1) / 1000
     values = {**q, "loc_ratio": (q["loc"] / ref_loc) if q.get("loc") else None}
     scored, missing = [], []
@@ -73,6 +75,9 @@ def maintainer(run_dir: Path, w: dict, tests: dict | None) -> dict:
             missing.append(cr)
             continue
         hidden = f.get("hidden") or {}
+        if hidden.get("app_fault"):  # the change left an app that does not start: nothing works
+            per_cr[cr], regressions[cr] = 0.0, []
+            continue
         if hidden.get("startup_error"):
             broken.append(f"{cr} ({hidden['startup_error']})")
             continue
@@ -135,4 +140,5 @@ def score(run_dir: Path, weights: Path = WEIGHTS) -> dict:
         "design_rubric": rubric(rub_final, "design", w["rubric_items"]["design"], "rubric-final.yaml"),
         "code_rubric": rubric(rub_final, "code", w["rubric_items"]["code"], "rubric-final.yaml"),
     }
-    return {"entry_bar": entry, "areas": areas, "total": total, "final": final, "recorded": recorded}
+    return {"entry_bar": entry, "areas": areas, "total": total, "final": final, "recorded": recorded,
+            "scorer_images": meta.get("scorer_images") or {}}

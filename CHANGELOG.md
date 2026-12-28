@@ -6,6 +6,31 @@ anything that makes new scores incomparable with old ones.
 
 The task given to models has its own version, `TASK_VERSION`. Runs from different task versions are never compared.
 
+## [Unreleased]
+
+### Breaking changes
+
+- **An app that does not start now counts against the model.** A build that cannot start, or that asks for packages that do
+  not exist, is `below gate`. An app broken by a change request scores zero for that change. Both used to leave the run
+  `incomplete` and out of every mean, so a broken app cost less than a half-working one.
+- **A new fault probe.** A restart check that fails only while a test is being prepared no longer earns credit. Runs measured
+  with the old probe cannot be compared with new ones until you run `uv run python -m fg evidence runs` (free).
+- **`fg compare` refuses runs scored in different images** and says how to measure them again. New runs record the scorer image.
+
+### Fixed
+
+- Hidden tests that an app never answers count as failures after a second try. They used to end the run without its change requests.
+- A test process that crashes twice on a mutation (out of memory, for example) no longer counts as catching it. If that
+  happens on more than 5% of the mutations, the run is `incomplete`.
+- If the simulated user's answer cannot be read twice, the step ends as crashed. It used to be taken as "no questions".
+- Code with a syntax error gets the worst type-checking score instead of none.
+- When it is unclear why a project cannot be installed, the run stops and can be resumed.
+
+### Changed
+
+- Claude Code combos, `claude-opus` included, name `reasoning_effort: high` instead of relying on the default.
+- `fg calibrate` also checks a broken app and a restart check in test setup.
+
 ## [0.3.0] - 2026-12-26
 
 ### Breaking changes

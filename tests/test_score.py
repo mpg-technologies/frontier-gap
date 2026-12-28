@@ -4,7 +4,7 @@ from pathlib import Path
 import yaml
 
 from fg.report import report
-from fg.score import points, score
+from fg.score import WEIGHTS, points, score, static_quality
 
 CRS = ["CR1", "CR2", "CR3", "CR4", "CR5"]
 REF_QUALITY = json.loads((Path(__file__).parent / "fixtures" / "ref_quality.json").read_text())
@@ -191,3 +191,22 @@ def test_report_shows_code_before_and_after_the_change_requests(tmp_path):
     after = report(cards, baseline="frontier").split("## After the change requests")[1]
     assert "| frontier | 2 | 100.0 → 100.0 (+0.0) | 100.0 → 100.0 (+0.0) | 100.0 → 50.0 (−50.0) |" in after
     assert "| open | 0 | n/a | n/a | n/a |" in after
+
+
+def test_an_app_that_does_not_start_after_a_change_scores_zero_for_it(tmp_path):
+    d = make_run(tmp_path)
+    whole = score(d)["areas"]["maintainer"]["score"]
+    f = footprint_json("CR3", startup_error="app did not become healthy")
+    f["hidden"]["app_fault"] = True
+    (d / "footprint-CR3.json").write_text(json.dumps(f))
+    area = score(d)["areas"]["maintainer"]
+    assert area["complete"] and area["per_cr"]["CR3"] == 0 and area["score"] == whole * 4 / 5
+
+
+def test_unusable_code_scores_zero_and_is_complete():
+    w = yaml.safe_load(WEIGHTS.read_text())
+    broken = {**REF_QUALITY, "unusable": "does not parse: b.py", "ruff_issues": None}
+    assert static_quality(broken, w["static_quality"], w["reference_loc"]) == {
+        "score": 0.0, "complete": True, "reason": "does not parse: b.py"}
+    usable = static_quality({**REF_QUALITY, "unusable": None}, w["static_quality"], w["reference_loc"])
+    assert usable == static_quality(REF_QUALITY, w["static_quality"], w["reference_loc"])  # as in older files

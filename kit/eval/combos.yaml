@@ -8,10 +8,11 @@ defaults: {max_minutes: 90, max_cost_usd: 15}   # the build session
 #           other models on Claude Code: the key proxy adds it to each request (/pin/<provider> in the base URL)
 #   Codex:  the key proxy, the same way (without it OpenRouter can fall back to another host of the same GPT model)
 # reasoning_effort: how hard the model reasons, sent on every request. Unset means the harness's own default, which
-# differs: high on Claude Code, medium on Pi. Set it to compare harnesses. `fg doctor` checks the model has the level
+# differs: high on Claude Code, medium on Pi. Claude Code combos always name it, so an update
+# cannot change it. `fg doctor` checks the model has the level
 # (DeepSeek, Qwen and Mistral below have low and high but no medium).
 combos:
-  claude-opus:   {harness: claude-code, model: anthropic/claude-opus-5.5, provider: anthropic}
+  claude-opus:   {harness: claude-code, model: anthropic/claude-opus-5.5, provider: anthropic, reasoning_effort: high}
   pi-deepseek:   {harness: pi,          model: deepseek/deepseek-v4.1-flash-1017, provider: deepinfra/fp8}
   pi-deepseek-1214: {harness: pi,       model: deepseek/deepseek-v4.1-flash-1214, provider: deepinfra/fp8}
   pi-inkling-small: {harness: pi,       model: thinkingmachines/inkling-2-small, provider: deepinfra/fp4}
@@ -21,10 +22,9 @@ combos:
   pi-deepseek-1214-high: {harness: pi,  model: deepseek/deepseek-v4.1-flash-1214, provider: deepinfra/fp8, reasoning_effort: high}
   pi-qwen4-35b-morph-high: {harness: pi, model: qwen/qwen4-35b-a3b, provider: morph/fp8, reasoning_effort: high}
   pi-mistral-5-flash-high: {harness: pi, model: mistralai/mistral-5-flash, provider: mistral/zdr, reasoning_effort: high}
-  # Run at Claude Code's default, high.
-  claude-deepseek-1214: {harness: claude-code, model: deepseek/deepseek-v4.1-flash-1214, provider: deepinfra/fp8}
-  claude-qwen4-35b-morph: {harness: claude-code, model: qwen/qwen4-35b-a3b, provider: morph/fp8}
-  claude-mistral-5-flash: {harness: claude-code, model: mistralai/mistral-5-flash, provider: mistral/zdr}
+  claude-deepseek-1214: {harness: claude-code, model: deepseek/deepseek-v4.1-flash-1214, provider: deepinfra/fp8, reasoning_effort: high}
+  claude-qwen4-35b-morph: {harness: claude-code, model: qwen/qwen4-35b-a3b, provider: morph/fp8, reasoning_effort: high}
+  claude-mistral-5-flash: {harness: claude-code, model: mistralai/mistral-5-flash, provider: mistral/zdr, reasoning_effort: high}
   pi-glimmer-ollama: {harness: pi, backend: ollama, model: muse-glimmer-1.5:latest}
   pi-glimmer-openrouter: {harness: pi, backend: openrouter, model: meta/muse-glimmer-1.5, provider: deepinfra/fp4}
 # The design session runs on each combo's own harness and model; only its budget is set here.

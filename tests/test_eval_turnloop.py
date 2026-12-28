@@ -240,11 +240,12 @@ def test_simuser_failure_crashes(tmp_path):
     assert rec.saved[-1]["crash_reason"] == st.crash_reason
 
 
-def test_unparseable_classification_retried_once_then_treated_as_no_questions(tmp_path):
+def test_unreadable_classification_is_never_read_as_no_questions(tmp_path):
+    """The model may have asked something: ending the session as done would cost it points for our failure."""
     h, s, st = setup(tmp_path, reply("Hmm?", files=["run.sh"]))
     sim = Simuser(None, None)
-    assert run(h, s, st, BuildPolicy(), sim) == "done"
-    assert len(sim.calls) == 2 and h.sent == ["prompt"]
+    assert run(h, s, st, BuildPolicy(), sim) == "crashed"
+    assert len(sim.calls) == 2 and h.sent == ["prompt"] and "simulated user" in st.crash_reason
 
 
 def test_retry_success_is_used(tmp_path):

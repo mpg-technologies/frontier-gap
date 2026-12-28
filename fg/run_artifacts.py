@@ -1,4 +1,5 @@
 """Current run artifact names and read compatibility for existing runs."""
+import json
 import sys
 from pathlib import Path
 
@@ -68,12 +69,21 @@ def scored_runs(runs: list[Path]) -> list[Path]:
     return [d for d in runs if d not in other]
 
 
+def _unstarted(run_dir: Path) -> bool:
+    """Whether the records prove that no model was given anything: at most the design step was entered, without a session."""
+    path = run_dir / "state.json"
+    state = json.loads(path.read_text()) if path.is_file() else {}
+    steps = state.get("steps") or {}
+    return (not state.get("done") and set(steps) <= {"design"} and set(steps.get("design") or {}) <= {"status"}
+            and not any((run_dir / d).exists() for d in ("workspace", "work", "sessions")))
+
+
 def require_current(run_dir: Path) -> None:
     """Refuse to go on with a run that was started on another task. Scoring may accept older versions; a paid session may not."""
     meta = raw_meta(run_dir)
     given = meta.get("task_version", 1 if meta.get("combo") else None)
-    if given is None and not any(Path(run_dir).glob("work/*/brief.md")) and not (Path(run_dir) / "workspace").exists():
-        return  # nothing was given to a model yet
+    if given is None and _unstarted(Path(run_dir)):
+        return
     if given != TASK_VERSION:
         raise OtherTask(f"{Path(run_dir).parent.name}/{Path(run_dir).name} was started on "
                         f"{'an unknown task version' if given is None else f'task version {given}'}, and the tests in use are for "

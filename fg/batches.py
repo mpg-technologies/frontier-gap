@@ -61,13 +61,14 @@ def load(runs: Path) -> list[dict]:
 
 
 def require_task(runs: Path, name: str) -> None:
-    """Refuse to add runs to a batch of another task: its record and every run that counts must be of the version in use."""
+    """Refuse to add runs to a batch of another task: its record and every run that ``progress``
+    counts or resumes must be of the version in use."""
     batch = next((b for b in load(runs) if b["name"] == name), None)
     if batch and batch["task"] != TASK_VERSION:
         raise BatchError(f"batch {name} was started on task version {batch['task']}; the kit is now on {TASK_VERSION}. "
                          "Start a new batch with --new")
     for d in (d for combo in runs.glob("[!.]*") for d in _run_dirs(combo)):
-        if batch_of(d) == name and not rejected(d) and invalid_reason(d) is None:
+        if batch_of(d) == name and not rejected(d) and not (_state(d).get("done") and invalid_reason(d)):
             try:
                 require_current(d)
             except OtherTask as e:

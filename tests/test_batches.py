@@ -21,7 +21,7 @@ def add(root, combo, n, batch=None, done=True, cost=0.2, **meta):
     d.mkdir(parents=True)
     (d / "state.json").write_text(json.dumps({"done": done, **({"batch": batch} if batch else {})}))
     (d / "meta.yaml").write_text(yaml.safe_dump({
-        "cost_usd": cost, "simuser_cost_usd": 0.1, "maintainer": {"CR1": {"cost_usd": 0.1}},
+        "task_version": batches.TASK_VERSION, "cost_usd": cost, "simuser_cost_usd": 0.1, "maintainer": {"CR1": {"cost_usd": 0.1}},
         "reviewer": {"cost_usd": 0.2}, "reviewer_final": {"cost_usd": 0.2}, **meta}))
     if done:
         (d / "scorecard.json").write_text('{"status": "scored"}')
@@ -137,14 +137,15 @@ def test_run_fills_only_its_batch(runs):  # noqa: F811
     assert cli.main(["run", "--combo", "claude-opus", "--batch", "b1", "--runs", "3"]) == 0 and calls == []
 
 
-@pytest.mark.parametrize("where", ["record", "finished run", "unfinished run"])
+@pytest.mark.parametrize("where", ["record", "finished run", "unfinished run", "crashed run"])
 def test_run_adds_nothing_to_a_batch_of_another_task(runs, capsys, where):  # noqa: F811
     root, calls = runs
     (root / ".batches").mkdir(parents=True)
     (root / ".batches/b1.json").write_text(json.dumps({"name": "b1", "combos": ["claude-opus"], "runs": 3, "created": "2026",
                                                        "task": 99 if where == "record" else batches.TASK_VERSION}))
     if where != "record":
-        add(root, "claude-opus", 1, "b1", done=where == "finished run", task_version=99)
+        add(root, "claude-opus", 1, "b1", done=where == "finished run", task_version=99,
+            **({"design": {"outcome": "crashed"}} if where == "crashed run" else {}))
     assert cli.main(["run", "--combo", "claude-opus", "--batch", "b1", "--runs", "3"]) == 2
     assert calls == [] and "task version 99" in capsys.readouterr().err
 
@@ -168,7 +169,7 @@ esac
 """
 FAKE_RUN = """import json, os, sys
 from pathlib import Path
-from fg.batches import progress
+from fg.batches import TASK_VERSION, progress
 combo, batch, total = sys.argv[3], sys.argv[5], int(sys.argv[7])
 stop = int(os.environ.get("STOP_AFTER", 99))
 have = progress(Path("runs"), batch, combo)[0]
@@ -177,7 +178,7 @@ for i in range(total - have):
     n = 1 + len(list(Path("runs", combo).glob("[0-9]*")))
     d = Path("runs", combo, str(n)); d.mkdir(parents=True)
     (d / "state.json").write_text(json.dumps({"done": True, "batch": batch}))
-    (d / "meta.yaml").write_text("cost_usd: 0.5")
+    (d / "meta.yaml").write_text(f"cost_usd: 0.5\\ntask_version: {TASK_VERSION}")
 """
 
 

@@ -74,7 +74,7 @@ def _unstarted(run_dir: Path) -> bool:
     path = run_dir / "state.json"
     state = json.loads(path.read_text()) if path.is_file() else {}
     steps = state.get("steps") or {}
-    return (not state.get("done") and set(steps) <= {"design"} and set(steps.get("design") or {}) <= {"status"}
+    return (not state.get("done") and set(steps) <= {"design"} and steps.get("design") in (None, {"status": "running"})
             and not any((run_dir / d).exists() for d in ("workspace", "work", "sessions")))
 
 

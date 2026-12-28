@@ -117,6 +117,7 @@ def test_only_a_run_of_this_task_goes_on(tmp_path):
             require_current(run_dir)
     (run_dir / "meta.yaml").unlink()  # its records are lost: anything that a session leaves behind is enough to refuse it
     for steps, done, folder in (({"design": {"status": "running", "loop": {"rounds": 1}}}, False, None), ({"build": {"status": "done"}}, False, None),
+                                ({"design": {"status": "done"}}, False, None),
                                 ({}, True, None), ({}, False, "work"), ({}, False, "sessions"), ({}, False, "workspace")):
         (run_dir / "state.json").write_text(json.dumps({"steps": steps, "done": done}))
         if folder:

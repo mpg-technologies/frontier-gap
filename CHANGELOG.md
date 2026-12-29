@@ -8,6 +8,15 @@ The task given to models has its own version, `TASK_VERSION`. Runs from differen
 
 ## [Unreleased]
 
+### Breaking changes
+
+- **An unfinished run or batch of another task version cannot be continued.** `fg run` and `fg run-step` used to go on with a version 1
+  run using the version 2 task, which mixed two tasks in one result. Such a run can still be scored if the tests in use cover its
+  version, but it has to be started again to be finished: `fg run`, or a new batch with `--new`.
+
+Scores made with the public tests do not change, so new runs can still be compared with those of 0.4.0 made under the same setup.
+Results from before 0.4.0 cannot be compared with new ones; see the README.
+
 ### Added
 
 - **Other tests can take the place of the public ones.** Put them in `kit/local`, which git ignores. They name their own change
@@ -20,8 +29,6 @@ The task given to models has its own version, `TASK_VERSION`. Runs from differen
 ### Changed
 
 - `fg score`, `fg evidence` and `fg compare` refuse or leave out runs made with tests other than those in use, and name them.
-- `fg run` and `fg run-step` go on only with runs of the current task version. An unfinished version 1 run can no longer be
-  continued as version 2, and `fg run --batch` adds nothing to a batch of another version. Measuring again is still possible.
 - Scorecards have two new fields, `blocked` and `topics`. Reports of `fg compare` give the number of checks that could not be
   measured, not their names.
 

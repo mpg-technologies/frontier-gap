@@ -6,16 +6,17 @@ anything that makes new scores incomparable with old ones.
 
 The task given to models has its own version, `TASK_VERSION`. Runs from different task versions are never compared.
 
-## [Unreleased]
+## [0.5.0] - 2026-12-28
 
 ### Breaking changes
 
-- **An unfinished run or batch of another task version cannot be continued.** `fg run` and `fg run-step` used to go on with a version 1
-  run using the version 2 task, which mixed two tasks in one result. Such a run can still be scored if the tests in use cover its
-  version, but it has to be started again to be finished: `fg run`, or a new batch with `--new`.
+- **A run that stopped partway under 0.2.0 cannot be finished with this version.** The instructions given to the models changed in 0.3.0
+  (task version 2). Finishing such a run now would do its first half under the old instructions and the rest under the new ones, so
+  `fg run` and `fg run-step` refuse and say why. Start a new run instead. Finished runs are not affected and can still be scored.
+  Runs that stopped partway under 0.3.0 or 0.4.0 are not blocked by this.
 
-Scores made with the public tests do not change, so new runs can still be compared with those of 0.4.0 made under the same setup.
-Results from before 0.4.0 cannot be compared with new ones; see the README.
+Scores do not change: new runs can be compared with those of 0.4.0 made under the same setup. Results from before 0.4.0 cannot be
+compared with new ones; see the README.
 
 ### Added
 
@@ -152,6 +153,7 @@ The first tagged version, added afterwards to mark the state before 0.3.0. It co
 Code, Pi and Codex directly in Podman, the 100-point scoring, configurable model backends, the bundled evaluator, and provider
 pins for Claude Code's open models and Codex.
 
+[0.5.0]: https://github.com/mpg-technologies/frontier-gap/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/mpg-technologies/frontier-gap/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mpg-technologies/frontier-gap/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mpg-technologies/frontier-gap/tree/v0.2.0

@@ -110,7 +110,8 @@ provider and reply limits):
 - The published results used task version 1. Fresh runs use version 2, which pins package versions, so do not compare or pool the two.
 - Results from releases before 0.4.0 cannot be compared with new ones, because 0.4.0 changed the harness and the reply limits.
 - Results made with other tests in `kit/local` cannot be compared with those of the public tests.
-- An unfinished run of an older task version cannot be continued. It can still be scored, or you can start a new one.
+- A run that stopped partway under 0.2.0 cannot be finished with 0.5.0 or later, because the models' instructions have changed since. Start a
+  new one. Finished runs can still be scored.
 
 `fg compare` refuses such mixtures or leaves the runs out and names them. The [changelog](CHANGELOG.md) lists breaking changes first.
 

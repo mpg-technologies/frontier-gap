@@ -6,7 +6,7 @@ anything that makes new scores incomparable with old ones.
 
 The task given to models has its own version, `TASK_VERSION`. Runs from different task versions are never compared.
 
-## [Unreleased]
+## [0.5.0] - 2026-12-28
 
 ### Breaking changes
 
@@ -152,6 +152,7 @@ The first tagged version, added afterwards to mark the state before 0.3.0. It co
 Code, Pi and Codex directly in Podman, the 100-point scoring, configurable model backends, the bundled evaluator, and provider
 pins for Claude Code's open models and Codex.
 
+[0.5.0]: https://github.com/mpg-technologies/frontier-gap/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/mpg-technologies/frontier-gap/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mpg-technologies/frontier-gap/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mpg-technologies/frontier-gap/tree/v0.2.0

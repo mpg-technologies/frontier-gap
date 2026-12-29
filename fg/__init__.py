@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-__version__ = "0.4.0"  # also in pyproject.toml, uv.lock and CHANGELOG.md; see docs/releasing.md
+__version__ = "0.5.0"  # also in pyproject.toml, uv.lock and CHANGELOG.md; see docs/releasing.md
 ROOT = Path(__file__).resolve().parent.parent
 KIT = ROOT / "kit"
 

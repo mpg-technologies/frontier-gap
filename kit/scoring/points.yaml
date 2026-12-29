@@ -21,5 +21,8 @@ test_strength:
 # Expected counts for this edition of the private suite.
 base: 72
 topics: {A1: 2, A2: 2, A3: 2, A4: 2, A5: 2}
+# The rules the brief leaves open, in the order `fg compare` shows them.
+topic_names: {A3: Only the organizer cancels, A5: A room with unfinished bookings stays, A1: No start in a clock gap,
+              A2: Back-to-back allowed, A4: Crossing midnight allowed}
 changes: {CR1: 6, CR2: 4, CR3: 6, CR4: 4, CR5: 6}
 expanded_changes: {CR1: 9, CR2: 8, CR3: 9, CR4: 7, CR5: 12}

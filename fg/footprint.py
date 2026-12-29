@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from fg.changes import needs_previous
 from fg.quality import SKIP_DIRS
 from fg.runner import HIDDEN_TESTS, run_hidden_tests
 
@@ -44,11 +45,14 @@ def footprint(repo: Path, rev_from: str, rev_to: str, crs: list[str], run_tests:
            "hidden": None, "base_failed": []}
     if run_tests:
         with tempfile.TemporaryDirectory(prefix="fg-footprint-") as tmp:
-            snapshot = Path(tmp) / "app"
-            # A clone, not a worktree: the scorer may only read the run's repository.
-            _git(repo, "clone", "--quiet", "--no-checkout", str(repo), str(snapshot))
-            _git(snapshot, "checkout", "--quiet", "--detach", rev_to)
-            hidden = run_hidden_tests(snapshot, crs, tests_dir=tests_dir)
+            def snapshot(rev: str, name: str) -> Path:
+                """A clone, not a worktree: the scorer may only read the run's repository."""
+                path = Path(tmp) / name
+                _git(repo, "clone", "--quiet", "--no-checkout", str(repo), str(path))
+                _git(path, "checkout", "--quiet", "--detach", rev)
+                return path
+            hidden = run_hidden_tests(snapshot(rev_to, "app"), crs, tests_dir=tests_dir,
+                                      previous=snapshot(rev_from, "previous") if needs_previous(crs) else None)
         out["hidden"] = hidden
         out["base_failed"] = base_failures(hidden)
     return out

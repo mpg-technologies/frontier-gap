@@ -1,0 +1,4 @@
+# A made-up set with hard changes, for tests/hard. It asks nothing of anybody.
+task_version: 90
+changes: [CR1, CR2, CR3, CR4, CR5, CR6]
+hard: [CR4, CR5, CR6]

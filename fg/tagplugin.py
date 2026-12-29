@@ -2,6 +2,8 @@
 import json
 import os
 
+import pytest
+
 _results: dict[str, dict] = {}
 
 
@@ -18,8 +20,18 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "tag(name): Frontier Gap scoring tag")
 
 
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    report = yield
+    # helpers.Blocked: the version before the change could not create the data, so the change itself was not tested
+    report.blocked = call.excinfo is not None and call.excinfo.type.__name__ == "Blocked"
+    return report
+
+
 def pytest_runtest_logreport(report):
     entry = _results.setdefault(report.nodeid, {"outcome": "collected", "tags": []})
+    if getattr(report, "blocked", False):
+        entry["blocked"] = True
     if report.when == "call" and report.passed and entry["outcome"] == "collected":
         entry["outcome"] = "passed"
     if report.failed:

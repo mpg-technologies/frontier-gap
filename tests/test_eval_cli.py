@@ -3,6 +3,7 @@ import subprocess
 import sys
 
 import pytest
+import yaml
 
 import fg
 from fg import cli
@@ -13,6 +14,7 @@ from fg.eval.doctor import doctor, format_checks
 from fg.eval.pipeline import run_pipeline
 from fg.harness import images
 from fg.harness.containers import PodmanUnavailable
+from fg.run_artifacts import TASK_VERSION
 from tests.fake_containers import FakeContainers, claude_lines, codex_lines, pi_lines
 
 KEY = "sk-or-secret-key-123"
@@ -406,6 +408,7 @@ def runs(tmp_path, monkeypatch):
         calls.append((ctx.combo, ctx.n, from_step))
         ctx.state["done"] = True
         ctx.save()
+        ctx.update_meta(task_version=TASK_VERSION)
         return ctx.state
     monkeypatch.setattr(pipeline, "run_pipeline", fake_pipeline)
     monkeypatch.setattr(pipeline, "run_step", lambda ctx, step: calls.append((ctx.combo, ctx.n, step)))
@@ -418,6 +421,7 @@ def seed(root, combo, n, done=False, steps=()):
     (d / "state.json").write_text(json.dumps(
         {"combo": combo, "run": n, "steps": {s: {"status": "done"} for s in steps}, "not_scored": False,
          "done": done}))
+    (d / "meta.yaml").write_text(yaml.safe_dump({"task_version": TASK_VERSION}))
     return d
 
 
@@ -590,7 +594,7 @@ def test_doctor_prints_repo_relative_paths(tmp_path):
     assert shown(ROOT / ".env") == ".env" and shown(ROOT / "kit" / "private") == "kit/private"
     assert shown(tmp_path / ".env") == str(tmp_path / ".env")  # outside the repo: as given
     _, checks = run_doctor(tmp_path)
-    assert next(c for c in checks if c.name == "private kit").detail == "kit/private present"
+    assert next(c for c in checks if c.name == "private kit").detail == "kit/private present, task version 2"
     assert str(ROOT) not in format_checks(checks)
     assert fg.PRIVATE_MISSING.startswith("kit/private is missing")
 

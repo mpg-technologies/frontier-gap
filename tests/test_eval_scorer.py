@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+import fg
+
 from fg.eval import scorer
 
 
@@ -14,7 +16,7 @@ def test_argv_has_no_host_env_and_mounts():
     assert argv[:2] == ["podman", "run"]
     assert "--connection" not in argv
     es = [argv[i + 1] for i, a in enumerate(argv) if a == "-e"]
-    assert es == ["UV_CACHE_DIR=/tmp/uv", "FG_AGENT_UID=1000"]
+    assert es == ["UV_CACHE_DIR=/tmp/uv", "FG_AGENT_UID=1000", "FG_PRIVATE_KIT=/kit/tests-kit"]
     assert "/k/fg:/kit/fg:ro" in argv and "/k/kit:/kit/kit:ro" in argv and "/r:/kit/run:ro" in argv
     assert argv[-6:-1] == [scorer.scorer_image(), "python", "-m", "fg", "test"]
     assert argv[-1] == "/kit/run/workspace"
@@ -169,7 +171,7 @@ def test_repo_root_and_env_file_are_not_reachable():
     assert not any(m.split(":")[0] in ("/k", "/k/") for m in mounts)
     assert not any(m.split(":")[0].endswith(".env") for m in mounts)
     assert "/dev/null:/kit/.env:ro" in mounts
-    assert {m.split(":")[0] for m in mounts} == {"/k/fg", "/k/kit", "/r", "/dev/null"}
+    assert {m.split(":")[0] for m in mounts} == {"/k/fg", "/k/kit", str(fg.PRIVATE), "/r", "/dev/null"}
 
 
 def test_no_network_outside_a_run():

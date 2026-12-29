@@ -7,12 +7,12 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from fg import PRIVATE
-from fg.eval.scorer import ISOLATED, _podman
+from fg.changes import CRS, needs_previous
+from fg.eval.scorer import ISOLATED, _podman, tests_in_use
 from fg.eval.steps import _export
 from fg.harness.images import image_tag
 from fg.packages import RequirementsUnsatisfiable, package_args
-from fg.run_artifacts import package_pins, ACCEPTANCE_REPLAY, REPLAY_PENDING, SCORECARD, STAGE_EVIDENCE, TEST_EVIDENCE, saved_artifact
-from fg.score import CRS
+from fg.run_artifacts import package_pins, ACCEPTANCE_REPLAY, REPLAY_PENDING, SCORECARD, STAGE_EVIDENCE, TEST_EVIDENCE, scored_runs, require_scored, saved_artifact
 from fg.validity import rejected
 
 PROBE = PRIVATE / "effectiveness"
@@ -38,11 +38,11 @@ def unmeasured(stages):
 
 def summarize(stages):
     if set(stages) != set(STAGES):
-        raise ValueError("need all six test snapshots")
+        raise ValueError("need a test snapshot of every stage")
     if len({(r["identity"]["probe"], r["identity"]["image"]) for r in stages.values()}) != 1:
         raise ValueError("inconsistent test environments")
     names = [n for stage in STAGES for n in stages[stage]["features"]]
-    if len(names) != len(set(names)) or set(stages["CR5"]["outcomes"]) != set(names):
+    if len(names) != len(set(names)) or set(stages[CRS[-1]]["outcomes"]) != set(names):
         raise ValueError("fault inventory mismatch")
 
     def feature(stage):
@@ -50,7 +50,7 @@ def summarize(stages):
         return rate(row["outcomes"], row["features"])
     earlier = [n for s in STAGES[:-1] for n in stages[s]["features"]]
     return {"common_faults": feature("agent-build"), "maintenance_tests": {c: feature(c) for c in CRS},
-            "regression_tests": rate(stages["CR5"]["outcomes"], earlier), "stages": stages}
+            "regression_tests": rate(stages[CRS[-1]]["outcomes"], earlier), "stages": stages}
 
 
 def check_tags(root, stages):
@@ -128,7 +128,9 @@ def _passed_entry(run_dir):
 def batch(root, jobs, acceptance=False, connection=None, name=None):
     from fg.batches import batch_of, finished_runs
     single = (root / "workspace").is_dir()
-    roots = [root] if single else finished_runs(root)
+    if single:
+        require_scored(root)
+    roots = [root] if single else scored_runs(finished_runs(root))
     if name is not None:
         roots = [d for d in roots if batch_of(d) == name]
     # Choose before reading any result: a damaged run that does not count must not stop the others.
@@ -172,11 +174,18 @@ def replay(root, connection=None):
         name = f"{cr}.json"
         existing = saved_artifact(root, ACCEPTANCE_REPLAY, name)
         identity = {"commit": ref, "suite": digest, "image": image}
+        before = CRS[i - 2] if needs_previous(CRS[:i]) else None
+        if before:
+            identity["previous"] = subprocess.check_output(["git", "rev-parse", f"refs/tags/{before}^{{commit}}"], cwd=ws,
+                                                           text=True).strip()
         if existing.exists() and json.loads(existing.read_text()).get("identity") == identity:
             continue
-        with tempfile.TemporaryDirectory(dir=root) as tmp:
+        with tempfile.TemporaryDirectory(dir=root) as tmp, tempfile.TemporaryDirectory(dir=root) as old:
             _export(ws, ref, Path(tmp))
-            record = _replay_one(Path(tmp), i, image, connection, package_pins(root), f"{root}/{cr}")
+            if before:
+                _export(ws, identity["previous"], Path(old))
+            record = _replay_one(Path(tmp), i, image, connection, package_pins(root), f"{root}/{cr}",
+                                 Path(old) if before else None)
         path = root / ACCEPTANCE_REPLAY / name
         path.with_suffix(".tmp").write_text(json.dumps(dict(record, identity=identity), indent=2))
         path.with_suffix(".tmp").replace(path)
@@ -184,18 +193,25 @@ def replay(root, connection=None):
     return {"acceptance": "complete"}
 
 
-def _replay_one(app, crs, image, connection, pins, where):
+def _replay_one(app, crs, image, connection, pins, where, previous=None):
     """The hidden tests' result for one snapshot. An app that does not start is a result; a scorer fault is not."""
     try:
         packages = package_args(app, image, connection, pins, tools=False)
     except RequirementsUnsatisfiable as exc:
         return {"ok": False, "app_fault": True, "infrastructure": False, "startup_error": f"dependency install failed: {exc}",
-                "total": 0, "passed": 0, "by_tag": {}, "failed": [], "failed_tags": {}}
+                "total": 0, "passed": 0, "by_tag": {}, "failed": [], "failed_tags": {}, "blocked": []}
+    old = []
+    if previous:
+        old = ["-v", f"{previous.resolve()}:/previous:ro"]
+        try:
+            old += package_args(previous, image, connection, pins, tools=False, previous=True)
+        except RequirementsUnsatisfiable as exc:
+            old += ["-e", f"FG_PREVIOUS_BROKEN=dependency install failed: {str(exc)[-300:]}"]
     cmd = [*_podman(connection), "run", "--rm", "--network", "none", "--memory", "2g", "--cpus", "2",
            *ISOLATED, "-v", f"{app.resolve()}:/snapshot:ro",
            "-v", f"{Path(__file__).parent.resolve()}:/kit/fg:ro",
-           "-v", f"{PRIVATE}/hidden_tests:/kit/hidden:ro", *packages, image, "python", "-m", "fg", "test",
-           "/snapshot", "--tests", "/kit/hidden", "--crs", ",".join(CRS[:crs])]
+           *tests_in_use(), *packages, *old, image, "python", "-m", "fg", "test",
+           "/snapshot", "--crs", ",".join(CRS[:crs]), *(["--previous", "/previous"] if previous else [])]
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1500)  # two tries of the suite's own limit
     try:
         record = json.loads(proc.stdout) if proc.returncode in (0, 1) else None

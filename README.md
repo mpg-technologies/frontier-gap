@@ -102,8 +102,17 @@ uv run --locked python -m fg compare runs --expanded --out runs/fresh-scoring-ex
 ```
 
 Fresh runs incur model costs and require the configured models and providers to be available.
-Scores vary across runs. Fresh runs use the current task, which pins package versions (task version 2); the published
-runs used version 1, so do not pool the two. The archived measurements above regenerate the published scores exactly.
+Scores vary across runs. The archived measurements above regenerate the published scores exactly.
+
+**Which results can be compared.** Compare only runs of the same task version, made under the same setup (harness version,
+provider and reply limits):
+
+- The published results used task version 1. Fresh runs use version 2, which pins package versions, so do not compare or pool the two.
+- Results from releases before 0.4.0 cannot be compared with new ones, because 0.4.0 changed the harness and the reply limits.
+- Results made with other tests in `kit/local` cannot be compared with those of the public tests.
+- An unfinished run of an older task version cannot be continued. It can still be scored, or you can start a new one.
+
+`fg compare` refuses such mixtures or leaves the runs out and names them. The [changelog](CHANGELOG.md) lists breaking changes first.
 
 #### Run a single combination
 
@@ -240,7 +249,8 @@ kit/private/       checked-in evaluator fixtures kept separate from the agent wo
                    CR stage by FG_CRS), mutants/ (each must fail a hidden test), scoring/reference-quality.json
 kit/rubrics/       blind review rubrics and the score template
 kit/scoring/       points.yaml (scoring rules), weights.yaml (original anchors)
-fg/                the CLI: python -m fg test | quality | mutation | footprint | score | report | validate | doctor | images | run | run-step
+kit/local/         your own copy of tests that are not public, if you have one; git ignores it (docs/runbook.md)
+fg/                the CLI: python -m fg test | quality | mutation | footprint | score | report | validate | doctor | images | run | run-step | pilot
 fg/harness/        containers, proxies, images and the three harness adapters (one round per `podman exec`)
 fg/eval/           the run pipeline: turn loop, simulated user, steps, doctor, redaction, scorer
 tests/             tests for fg itself

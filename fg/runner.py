@@ -10,12 +10,13 @@ import subprocess
 import sys
 import tempfile
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 import httpx
 
 from fg import PRIVATE, ROOT, sandbox
+from fg.changes import needs_previous
 
 HIDDEN_TESTS = PRIVATE / "hidden_tests"
 VENV = ".fg-venv"
@@ -47,21 +48,21 @@ def app_env(app_dir: Path, port: int, env: dict) -> dict:
                      "PATH": f"{venv / 'bin'}:{os.environ.get('PATH', '/usr/bin:/bin')}"})
 
 
-def _uv(*args: str) -> None:
+def _uv(*args: str, env: dict | None = None) -> None:
     """uv for the app, with its error text kept in the exception."""
-    subprocess.run(["uv", *args], check=True, env=safe_env(), stderr=subprocess.PIPE, text=True,
+    subprocess.run(["uv", *args], check=True, env=safe_env(env), stderr=subprocess.PIPE, text=True,
                    cwd=sandbox.cwd(), **sandbox.as_agent())
 
 
-def ensure_venv(app_dir: Path) -> Path:
-    """Create <app_dir>/.fg-venv with the app's requirements (once)."""
+def ensure_venv(app_dir: Path, env: dict | None = None) -> Path:
+    """Create <app_dir>/.fg-venv with the app's requirements (once). ``env``: more variables for uv."""
     venv = app_dir / VENV
     py = venv / "bin" / "python"
     if not py.exists():
-        _uv("venv", "--quiet", "--python", "3.12", str(venv))
+        _uv("venv", "--quiet", "--python", "3.12", str(venv), env=env)
         req = app_dir / "requirements.txt"
         if req.exists():
-            _uv("pip", "install", "--quiet", "--python", str(py), "-r", str(req))
+            _uv("pip", "install", "--quiet", "--python", str(py), "-r", str(req), env=env)
     return venv
 
 
@@ -171,23 +172,29 @@ def staged(app_dir: Path):
 
 
 def run_hidden_tests(app_dir: Path, crs: list[str] | None = None, tests_dir: Path = HIDDEN_TESTS,
-                     timeout_s: int = 600, extra_env: dict | None = None) -> dict:
+                     timeout_s: int = 600, extra_env: dict | None = None, previous: Path | None = None) -> dict:
     """One bad start or hang could be the machine's doing, so it is tried again on a fresh copy; the second result stands.
 
     ``infrastructure``: the scorer failed, so nothing was measured. ``app_fault``: the app cannot be installed or
-    started, which is a result. Neither, with a startup_error: nobody can say, so it must not become a score."""
+    started, which is a result. Neither, with a startup_error: nobody can say, so it must not become a score.
+
+    ``previous``: the project before the newest change, for checks that open a database it wrote. ``blocked`` names
+    the failed checks for which it could not write one."""
+    if needs_previous(crs or []) and not previous:
+        raise ValueError(f"the checks of {crs[-1]} need the project before that change (--previous)")
     for _ in range(2):
-        with staged(Path(app_dir).resolve()) as local:
-            result = _run_hidden_tests(local, crs, tests_dir, timeout_s, extra_env)
+        with staged(Path(app_dir).resolve()) as local, \
+                (staged(Path(previous).resolve()) if previous else nullcontext()) as before:
+            result = _run_hidden_tests(local, crs, tests_dir, timeout_s, extra_env, before)
         if not (result["app_fault"] or result["timed_out"]):
             break
     return result
 
 
 def _run_hidden_tests(app_dir: Path, crs: list[str] | None, tests_dir: Path, timeout_s: int,
-                      extra_env: dict | None) -> dict:
+                      extra_env: dict | None, previous: Path | None = None) -> dict:
     tests_dir, crs = Path(tests_dir).resolve(), crs or []
-    result = {"ok": False, "startup_error": None, "pytest_tail": "", "total": 0, "passed": 0, "by_tag": {}, "failed": [], "failed_tags": {},
+    result = {"ok": False, "startup_error": None, "pytest_tail": "", "total": 0, "passed": 0, "by_tag": {}, "failed": [], "failed_tags": {}, "blocked": [],
               "infrastructure": False, "app_fault": False, "timed_out": False}
     tmp = Path(tempfile.mkdtemp(prefix="fg-run-"))  # the scorer's own; the app gets only the open log
     data_dir = sandbox.scratch("fg-data-")
@@ -211,6 +218,11 @@ def _run_hidden_tests(app_dir: Path, crs: list[str] | None, tests_dir: Path, tim
         test_env = {**os.environ, **env, "FG_BASE_URL": f"http://127.0.0.1:{port}", "FG_PORT": str(port),
                     "FG_APP_DIR": str(app_dir), "FG_APP_PIDFILE": str(pidfile), "FG_APP_LOG": str(log),
                     "FG_RESULTS": str(results), "PYTHONPATH": str(ROOT)}
+        if previous:
+            fault = _install_previous(previous, result)
+            if result["startup_error"]:
+                return result
+            test_env.update(FG_PREVIOUS_DIR=str(previous), FG_PREVIOUS_CRS=",".join(crs[:-1]), FG_PREVIOUS_BROKEN=fault)
         try:
             run = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "fg.tagplugin", "-p", "no:cacheprovider",
                             "--rootdir", str(tests_dir), str(tests_dir)],
@@ -233,6 +245,23 @@ def _run_hidden_tests(app_dir: Path, crs: list[str] | None, tests_dir: Path, tim
         result["infrastructure"] = True
     result["ok"] = result["startup_error"] is None
     return result
+
+
+def _install_previous(app_dir: Path, result: dict) -> str:
+    """Install the version before the newest change; returns why that is impossible, or nothing. When only the scorer
+    may be to blame, the result says so instead: a check must not fail for it."""
+    if os.environ.get("FG_PREVIOUS_BROKEN"):  # found out while the packages were downloaded
+        return os.environ["FG_PREVIOUS_BROKEN"]
+    cache = os.environ.get("FG_PREVIOUS_CACHE")
+    try:
+        ensure_venv(app_dir, {"UV_CACHE_DIR": cache} if cache else None)
+    except subprocess.CalledProcessError as e:
+        text = (e.stderr or str(e))[-1500:]
+        if not _install_fault(e) and unsatisfiable(e.stderr or ""):
+            return f"dependency install failed: {text}"
+        result["startup_error"] = f"dependency install of the previous version failed: {text}"
+        result["infrastructure"] = _install_fault(e)
+    return ""
 
 
 def _kill_pidfile(pidfile: Path, known: int) -> None:
@@ -263,6 +292,8 @@ def _summarise(data: dict, result: dict) -> None:
         if not ok:
             result["failed"].append(nodeid)
             result["failed_tags"][nodeid] = entry["tags"]
+            if entry.get("blocked"):
+                result["blocked"].append(nodeid)
         for tag in entry["tags"]:
             t = result["by_tag"].setdefault(tag, {"passed": 0, "total": 0})
             t["total"] += 1

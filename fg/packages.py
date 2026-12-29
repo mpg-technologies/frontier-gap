@@ -25,6 +25,7 @@ from fg.runner import unsatisfiable
 
 STORE = ROOT / "runs" / ".packages"
 MOUNT = "/packages"
+PREVIOUS = "/packages-previous"  # those of the version before the change, kept apart
 PINS = "/pins.txt"
 PROJECT = "/project"  # holds requirements.txt and what it includes
 INCLUDE = re.compile(r"^\s*(?:-r|-c|--requirement|--constraint)[\s=]*([^\s#]+)", re.M)
@@ -95,10 +96,10 @@ def _pypi_network(connection):
 
 
 def package_args(app: Path, image: str, connection: str | None = None, pins: Path | None = None,
-                 tools: bool = True) -> list[str]:
+                 tools: bool = True, previous: bool = False) -> list[str]:
     """Podman options that give an offline container this project's packages. ``pins``: versions that replace
     whatever the project asks for. ``tools``: also the test tools the fault probes add; the hidden tests need only the
-    project's own packages."""
+    project's own packages. ``previous``: for the version before the change, which is installed beside the current one."""
     files = _requirement_files(Path(app))
     if not files:
         return []
@@ -113,10 +114,13 @@ def package_args(app: Path, image: str, connection: str | None = None, pins: Pat
     with lock:
         if not saved.exists():
             _prepare(files, image, connection, saved, pinned, tools)
+    if previous:
+        pinned = []  # the options of the current version have them already
     if (saved / IN_IMAGE).exists():
         return pinned
     # An overlay: tests may write to it, but their changes are thrown away with the container.
-    return [*pinned, "-v", f"{saved.resolve()}:{MOUNT}:O", "-e", f"UV_CACHE_DIR={MOUNT}"]
+    mount, name = (PREVIOUS, "FG_PREVIOUS_CACHE") if previous else (MOUNT, "UV_CACHE_DIR")
+    return [*pinned, "-v", f"{saved.resolve()}:{mount}:O", "-e", f"{name}={mount}"]
 
 
 def _prepare(files, image, connection, saved, pinned, tools):

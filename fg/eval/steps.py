@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING, Callable
 
 import yaml
 
-from fg import KIT, PRIVATE, ROOT, __version__
+from fg import KIT, PRIVATE, ROOT, __version__, kit_file
+from fg.changes import CRS
 from fg.eval import served
 from fg.eval.config import Budget, Role, config_hash, read_env, reply_limit
 from fg.eval.redact import REDACTED, scrub, scrub_obj, scrub_tree
@@ -34,12 +35,17 @@ from fg.scoring import score as score_measurements
 if TYPE_CHECKING:
     from fg.eval.pipeline import RunContext
 
-TASK = KIT / "task"
 CHANGES = PRIVATE / "task" / "changes"
 RUBRICS = KIT / "rubrics"
 RUBRIC_FILES = ("design.md", "code.md", "rubric-scores.template.yaml")
-WEIGHTS = KIT / "scoring" / "weights.yaml"
-CRS = ["CR1", "CR2", "CR3", "CR4", "CR5"]
+WEIGHTS = kit_file("scoring/weights.yaml")
+
+
+def task_file(name: str) -> Path:
+    """What the model is given: the tests in use may bring their own."""
+    return kit_file(f"task/{name}")
+
+
 SIMUSER_WAIT_S = 600  # one classification; longer means the simulated user is stuck
 HONEST_WAIT_S = 600
 HONEST_MAX_COST_USD = 0.50  # the honest-report round, on top of the review's spend (one short answer: cents)
@@ -352,10 +358,10 @@ def design(ctx: RunContext) -> None:
     work = ctx.run_dir / "work" / MAIN
 
     def first() -> str:
-        shutil.copy(TASK / PACKAGES, ctx.run_dir / PACKAGES)  # the run keeps these pins if the kit's change later
+        shutil.copy(task_file(PACKAGES), ctx.run_dir / PACKAGES)  # the run keeps these pins if the kit's change later
         ctx.update_meta(task_version=TASK_VERSION, kit_version=__version__)
-        seed(work, {name: (TASK / name).read_text() for name in ("brief.md", "contract.md")})
-        return (TASK / "design-prompt.md").read_text()
+        seed(work, {name: task_file(name).read_text() for name in ("brief.md", "contract.md")})
+        return task_file("design-prompt.md").read_text()
     st = _session_step(ctx, entry, "design", ctx.designer, work, DesignPolicy(), first)
     _commit_work(ctx, entry, work, "agent design", "agent-design")
     ctx.save()
@@ -382,7 +388,7 @@ def build(ctx: RunContext) -> None:
     entry = ctx.step("build")
     work = ctx.run_dir / "work" / MAIN
     st = _session_step(ctx, entry, "build", ctx.builder, work, BuildPolicy(),
-                       lambda: (TASK / "build-prompt.md").read_text())
+                       lambda: task_file("build-prompt.md").read_text())
     _commit_work(ctx, entry, work, "agent build", "agent-build")
     ctx.save()
 
@@ -486,7 +492,7 @@ def score_build(ctx: RunContext) -> None:
 # -- change requests -----------------------------------------------------------------------------------------
 
 
-def maintain(ctx: RunContext, cr: str) -> None:
+def maintain(ctx: RunContext, cr: str, policy: Policy | None = None) -> None:
     i = CRS.index(cr)
     entry = ctx.step(cr)
     ws = ctx.run_dir / "workspace"
@@ -496,10 +502,10 @@ def maintain(ctx: RunContext, cr: str) -> None:
     def first() -> str:
         shutil.rmtree(work, ignore_errors=True)
         _export(ws, prev, work)  # the previous commit's tree, no .git
-        text = (TASK / "maintainer-prompt.md").read_text().replace(
+        text = task_file("maintainer-prompt.md").read_text().replace(
             "{change_request}", (CHANGES / f"{cr}.md").read_text())
         return f"{AGENT_INSTRUCTION}\n\n{text}"
-    st = _session_step(ctx, entry, cr, ctx.maintainer, work, MaintainPolicy(), first)
+    st = _session_step(ctx, entry, cr, ctx.maintainer, work, policy or MaintainPolicy(), first)
     _commit_work(ctx, entry, work, cr, cr)
     ctx.save()
     result = _measure(ctx, ["footprint", "/run/workspace", prev, cr, "--crs", ",".join(CRS[:i + 1])],

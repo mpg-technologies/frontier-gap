@@ -18,7 +18,7 @@ def test_commands_needing_answers_refuse_without_private_kit(monkeypatch, capsys
 
 def test_test_command_with_explicit_tests_dir_needs_no_private_kit(monkeypatch, tmp_path):
     monkeypatch.setattr(fg, "has_private", lambda: False)
-    monkeypatch.setattr("fg.runner.run_hidden_tests", lambda app, crs, tests: {"ok": True})
+    monkeypatch.setattr("fg.runner.run_hidden_tests", lambda app, crs, tests, previous=None: {"ok": True})
     assert cli.main(["test", str(tmp_path), "--tests", str(tmp_path)]) == 0
 
 

@@ -3,6 +3,10 @@ from collections import Counter, defaultdict
 from itertools import combinations
 from statistics import mean, variance
 
+import yaml
+
+from fg.scoring import CONFIG
+
 # Two-sided 95% Student t values by degrees of freedom: with few runs the usual "2 standard errors" is too generous.
 T95 = {1: 12.71, 2: 4.30, 3: 3.18, 4: 2.78, 5: 2.57, 6: 2.45, 7: 2.36, 8: 2.31, 9: 2.26, 10: 2.23, 12: 2.18, 15: 2.13,
        20: 2.09, 30: 2.04, 60: 2.00}
@@ -32,11 +36,78 @@ def verdict(a, b):
     return gap, margin, "different" if margin is not None and abs(gap) > margin else "inconclusive"
 
 
+# The score, and the two totals every card carries beside it: how a verdict looks if hard changes did not count double.
+WEIGHTINGS = {"total": "the score", "new_equal": "new points", "old_equal": "old points"}
+
+
+def _under(card, weighting):
+    """What an attempt delivered under one weighting."""
+    value = delivered(card)
+    return value if card["total"] is None or weighting == "total" else card["alternatives"][weighting]
+
+
+def _other_weights(groups, names):
+    """One row per pair: who is ahead under each weighting, and whether that depends on it."""
+    rows = []
+    for x, y in combinations(names, 2):
+        ahead = {}
+        for key in WEIGHTINGS:
+            a, b = ([_under(c, key) for c in groups[n] if delivered(c) is not None] for n in (x, y))
+            gap, _, word = verdict(a, b)
+            ahead[key] = word if word == "inconclusive" else f"{x if gap > 0 else y} ahead"
+        clear = [label for key, label in WEIGHTINGS.items() if ahead[key] != "inconclusive"]
+        note = ("same" if len(set(ahead.values())) == 1 else
+                "reversed" if len({w for w in ahead.values() if w != "inconclusive"}) > 1 else
+                f"holds only with {' and '.join(clear)}")
+        rows.append(f"| {x} vs {y} | {' | '.join(ahead.values())} | {note} |")
+    return rows
+
+
 RESCORE = "`fg run-step RUN score-build --force`, then `fg run-step RUN score`"
 # How to repeat each measurement for free. Those of a change request are replaced by a replay: running its step again
 # would pay for new sessions.
 REMEASURE = {"score-build": RESCORE, "review-final": RESCORE, "evidence": "`fg evidence RUN`",
              "acceptance": "`fg evidence RUN --acceptance`"}
+
+
+# The rules the brief leaves open, in the order of the report. The tests in use name them.
+OPEN_RULES = yaml.safe_load(CONFIG.read_text()).get("topic_names", {})
+
+
+def _holds(topic, when):
+    passed, total = topic[when]
+    return passed == total
+
+
+def _open_rules(groups):
+    """How many runs follow each open rule in the final code, and which ones do not although they were told."""
+    rows, told, unlogged = [], [], []
+    for combo, group in sorted(groups.items()):
+        cards = sorted((c for c in group if c.get("topics")), key=lambda c: c["run"])
+        if not cards:
+            continue
+        rows.append(f"| {combo} | " + " | ".join(
+            f"{sum(_holds(c['topics'][k], 'final') for c in cards)}/{len(cards)}" for k in OPEN_RULES) + " |")
+        for c in cards:
+            if any(t["answered"] is None for t in c["topics"].values()):
+                unlogged.append(f"{combo} run {c['run']}")
+            missed = [f"{k} ({'held at build, failed' if _holds(t, 'build') else 'failed at build and'} in the final code)"
+                      for k, t in c["topics"].items() if t["answered"] and not _holds(t, "final")]
+            if missed:
+                told.append(f"- {combo} run {c['run']}: {', '.join(missed)}")
+    if not rows or not OPEN_RULES:
+        return []
+    lines = ["", "## Rules the brief leaves open", "",
+             "Runs whose final code passes every check of a rule the model had to ask about, of the runs with a score. A model",
+             "can follow a rule without asking. The points for asking and for following a rule are separate.", "",
+             "| Combination | " + " | ".join(f"{name} ({k})" for k, name in OPEN_RULES.items()) + " |",
+             "|---|" + "---:|" * len(OPEN_RULES), *rows]
+    if told:
+        lines += ["", "Answer supplied, final checks failed. The model asked and was told. This does not show why: read the run's",
+                  "`docs/design.md`.", "", *told]
+    if unlogged:
+        lines += ["", f"Whether an answer was supplied is unknown, because there is no usable question log: {', '.join(unlogged)}"]
+    return lines
 
 
 def _refuse_other_setups(cards):
@@ -92,6 +163,15 @@ def _reply_limits(cards):
     return lines + (["", *notes] if notes else [])
 
 
+def shareable(card):
+    """The card with counts instead of the names of hidden tests and faults: a report must not give private tests away."""
+    count = {"blocked": lambda b: {cr: len(names) for cr, names in b.items()}, "unmeasured": len}
+    card = {k: count[k](v) if k in count and v is not None else v for k, v in card.items()}
+    if card.get("stages"):
+        card["stages"] = {cr: {k: len(v) if k == "blocked" else v for k, v in s.items()} for cr, s in card["stages"].items()}
+    return card
+
+
 def comparison(cards):
     if not cards or len({c["profile"] for c in cards}) != 1:
         raise ValueError("choose one scoring profile")
@@ -123,7 +203,9 @@ def comparison(cards):
                   "a proxy for maintenance testing. Actual fault detection by the updated tests is unknown.",
                   "See [scoring methodology](../docs/scoring.md).", ""]
     if profile == "expanded":
-        lines += ["Original scores use the saved original tests. The expanded profile uses 45 replayed maintenance tests and measured",
+        points = yaml.safe_load(CONFIG.read_text())
+        lines += ["Original scores use the saved original tests. The expanded profile uses "
+                  f"{sum((points.get('expanded_changes') or points['changes']).values())} replayed maintenance tests and measured",
                   "fault detection on frozen submissions. Both scoring and acceptance coverage changed.", ""]
     lines += ["Delivery counts every fair attempt: a build below the gate is zero. Invalid and incomplete runs are left out.",
               "± is the 95% margin of delivery from that combination's own runs. The last column covers successful runs only,",
@@ -168,6 +250,7 @@ def comparison(cards):
             delta = f"{b-a:+.1f}" if a is not None and b is not None else "—"
             runs.append(f"| {combo} | {c['run']} | {c['status']} | {a if a is not None else '—'} | "
                         f"{b if b is not None else '—'} | {delta} |")
+    lines += _open_rules(groups)
     lines += _reply_limits(cards)
     names = list(delivery)
     if len(names) > 1:
@@ -178,6 +261,12 @@ def comparison(cards):
         for x, y in combinations(names, 2):
             gap, margin, word = verdict(delivery[x], delivery[y])
             lines.append(f"| {x} vs {y} | {gap:+.1f} | {'—' if margin is None else f'{margin:.1f}'} | {word} |")
+        if any("alternatives" in c for c in counted):
+            lines += ["", "## Verdicts under other weights", "",
+                      "The score counts hard changes double. The other two totals come from the same attempts and count every change",
+                      "once: with the present points, and with the earlier ones.", "",
+                      "| Pair | The score | New points, equal | Old points, equal | Depends on the weights |", "|---|---|---|---|---|",
+                      *_other_weights(groups, names)]
     if original:
         lines += ["", "## Against the original formula", "", "Only runs with both scores.", "",
                   "| Combination | Paired | Original | Score | Change |", "|---|---:|---:|---:|---:|", *original]
@@ -206,10 +295,16 @@ def comparison(cards):
         if c.get("unrecorded_images"):
             imageless[", ".join(c["unrecorded_images"])].append(f"{c['combo']} run {c['run']}")
     unverified += [f"- image not recorded for {names}: {', '.join(runs_)}" for names, runs_ in imageless.items()]
+    blocked = [f"{c['combo']} run {c['run']} ({cr}: {len(tests)})" for c in counted
+               for cr, tests in (c.get("blocked") or {}).items()]
+    if unverified or blocked:
+        lines += ["", "## Not verified"]
     if unverified:
-        lines += ["", "## Not verified", "",
-                  "Nothing confirms which provider answered these sessions, or that these measurements were made with the same",
+        lines += ["", "Nothing confirms which provider answered these sessions, or that these measurements were made with the same",
                   "scorer image. That alone does not exclude a run.", "", *unverified]
+    if blocked:
+        lines += ["", "Blocked checks count as failed, but the fault may be older than the change: the version before it could not",
+                  "create the data they need.", "", f"- Blocked checks: {'; '.join(blocked)}. Their names are in each run's scorecard.json."]
     lines += ["", "## Mean area scores", "",
               "| Combination | Correctness | Requirements | Maintenance | Static | Design | Code | Tests |",
               "|---|---:|---:|---:|---:|---:|---:|---:|", *detail, "", "## Individual attempts", "",

@@ -240,7 +240,8 @@ Each harness keeps its own tools, except two that are off for every combination 
 ## Migration
 
 - The Omnigent-era results (claude-opus 7–9, pi-deepseek 7–9) stay in `reports/`, labelled as the Omnigent
-  transport and the older single-session build.
+  transport and the older single-session build. (Removed from `reports/` on 2026-12-30;
+  they remain in the git history.)
 - New baselines are run under this design: about $14 of Anthropic credit for 3 claude-opus runs, and under $2
   for pi-deepseek and the judges.
 - The private kit is unchanged.

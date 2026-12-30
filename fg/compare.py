@@ -46,19 +46,23 @@ def _under(card, weighting):
     return value if card["total"] is None or weighting == "total" else card["alternatives"][weighting]
 
 
+def weights_note(a, b, x="a", y="b"):
+    """Who is ahead under each weighting for the attempts of two combinations, and whether that depends on it."""
+    ahead = {}
+    for key in WEIGHTINGS:
+        gap, _, word = verdict(*([_under(c, key) for c in group if delivered(c) is not None] for group in (a, b)))
+        ahead[key] = word if word == "inconclusive" else f"{x if gap > 0 else y} ahead"
+    clear = [label for key, label in WEIGHTINGS.items() if ahead[key] != "inconclusive"]
+    return ahead, ("same" if len(set(ahead.values())) == 1 else
+                   "reversed" if len({w for w in ahead.values() if w != "inconclusive"}) > 1 else
+                   f"holds only with {' and '.join(clear)}")
+
+
 def _other_weights(groups, names):
-    """One row per pair: who is ahead under each weighting, and whether that depends on it."""
+    """One row per pair."""
     rows = []
     for x, y in combinations(names, 2):
-        ahead = {}
-        for key in WEIGHTINGS:
-            a, b = ([_under(c, key) for c in groups[n] if delivered(c) is not None] for n in (x, y))
-            gap, _, word = verdict(a, b)
-            ahead[key] = word if word == "inconclusive" else f"{x if gap > 0 else y} ahead"
-        clear = [label for key, label in WEIGHTINGS.items() if ahead[key] != "inconclusive"]
-        note = ("same" if len(set(ahead.values())) == 1 else
-                "reversed" if len({w for w in ahead.values() if w != "inconclusive"}) > 1 else
-                f"holds only with {' and '.join(clear)}")
+        ahead, note = weights_note(groups[x], groups[y], x, y)
         rows.append(f"| {x} vs {y} | {' | '.join(ahead.values())} | {note} |")
     return rows
 

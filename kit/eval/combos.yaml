@@ -13,6 +13,7 @@ defaults: {max_minutes: 90, max_cost_usd: 15}   # the build session
 # (DeepSeek, Qwen and Mistral below have low and high but no medium).
 combos:
   claude-opus:   {harness: claude-code, model: anthropic/claude-opus-5.5, provider: anthropic, reasoning_effort: high}
+  claude-opus-medium: {harness: claude-code, model: anthropic/claude-opus-5.5, provider: anthropic, reasoning_effort: medium}
   pi-deepseek:   {harness: pi,          model: deepseek/deepseek-v4.1-flash-1017, provider: deepinfra/fp8}
   pi-deepseek-1214: {harness: pi,       model: deepseek/deepseek-v4.1-flash-1214, provider: deepinfra/fp8}
   pi-inkling-small: {harness: pi,       model: thinkingmachines/inkling-2-small, provider: deepinfra/fp4}

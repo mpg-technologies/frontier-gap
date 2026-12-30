@@ -173,4 +173,5 @@ def test_every_claude_code_combo_names_its_reasoning_level():
     """Left to the default, a Claude Code update could change it and quietly break comparisons."""
     combos = load_config().combos.values()
     levels = {c.name: c.reasoning_effort for c in combos if c.harness == "claude-code"}
+    assert levels.pop("fg-build-claude-opus-medium") == "medium"
     assert len(levels) == 4 and set(levels.values()) == {"high"}

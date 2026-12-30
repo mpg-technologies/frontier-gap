@@ -394,6 +394,7 @@ def main(argv: list[str] | None = None) -> int:
     cmp.add_argument("--by-batch", action="store_true", help="keep every batch separate instead of combining them")
     cmp.add_argument("--json", help="write detailed comparison cards")
     cmp.add_argument("--out", help="write Markdown report")
+    cmp.add_argument("--html", help="write the results as a web page with charts and explanations")
     rp = sub.add_parser("report", help="Frontier Gap report from scorecard JSON files")
     rp.add_argument("scorecards", nargs="+")
     rp.add_argument("--baseline", required=True)
@@ -482,9 +483,15 @@ def main(argv: list[str] | None = None) -> int:
         from fg.compare import comparison, shareable
         from fg.run_artifacts import scored_runs, task_version
         from fg.scoring import score
-        if any(p and Path(p).resolve().name == "card.json" for p in (a.out, a.json)):
+        if any(p and Path(p).resolve().name == "card.json" for p in (a.out, a.json, a.html)):
             return _err("choose a separate output path to preserve card.json")
-        cards = []
+        if a.html and a.historical:
+            return _err("--html needs measured results; leave out --historical")
+        if a.html and Path(a.html).resolve() in {Path(p).resolve() for p in (a.out, a.json) if p}:
+            return _err("--html needs a path of its own")
+        if a.html and (Path(a.html).is_dir() or not Path(a.html).resolve().parent.is_dir()):
+            return _err(f"cannot write a page to {a.html}: it is a folder, or its folder does not exist")
+        cards, used = [], []
         paths = scored_runs(finished_runs(a.root))
         batch = {p: batch_of(p) for p in paths}
         absent = sorted(set(a.batch or []) - set(batch.values()))
@@ -507,6 +514,7 @@ def main(argv: list[str] | None = None) -> int:
             if separate:
                 card["combo"] = f"{card['combo']} [{batch[path]}]"
             cards.append(card)
+            used.append(path)
         if not cards:
             return _err("no finished runs found")
         md = comparison(cards)
@@ -514,6 +522,15 @@ def main(argv: list[str] | None = None) -> int:
             Path(a.json).write_text(json.dumps([shareable(c) for c in cards], indent=2) + "\n")
         if a.out:
             Path(a.out).write_text(md)
+        if a.html:
+            from fg.html_report import details, page
+            if all(c["total"] is None and c["status"] != "below gate" for c in cards):
+                print(md)
+                print("no HTML page: no run has a result" + (f"; {a.html} is from an earlier comparison" if Path(a.html).exists() else ""),
+                      file=sys.stderr)
+                return 1
+            seen = [details(p, c["status"] == "scored") for p, c in zip(used, cards)]
+            Path(a.html).write_text(page(cards, seen), encoding="utf-8")
         print(md)
         return int(any(c["status"] == "incomplete" for c in cards))
     if a.cmd == "score":

@@ -101,6 +101,11 @@ The table "Rules the brief leaves open" shows how many runs follow each rule tha
 runs that asked, were told, and still fail a check of that rule in the final code. That is a fact about the code, not about
 intent, and changes no points.
 
+`--html PAGE.html` writes the same results as a web page. It needs measured results, so it does not work with `--historical`.
+Cost and time on it cover the tested model only, in design, build and every change request. "Honest report" is about what the
+model said after the first build. A run with an unknown part of its cost or time is left out of that average, and the page says so. If no run has a result, no
+page is written and the command fails.
+
 ## Points
 
 The [scoring weights](../kit/scoring/points.yaml) specify points and expected test counts.

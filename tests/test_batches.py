@@ -202,6 +202,10 @@ def test_the_script_repeats_stops_and_resumes(tmp_path):
         return [len(list((tmp_path / "runs" / c).glob("[0-9]*"))) for c in combos]
     code, out = script(*combos)
     assert code == 2 and "--yes" in out and "CALL" not in out  # nobody accepted the cost
+    (tmp_path / "taken.html").mkdir()
+    for path in ("nowhere/report.md", "fg", "taken.md"):  # no such folder, a folder, and a page that would be one
+        code, out = script("--yes", *combos, OUT=path)
+        assert code == 1 and "cannot write" in out and "CALL" not in out and not (tmp_path / "runs/.batches").exists()
     code, out = script("--yes", *combos, STOP_AFTER="1")
     assert code == 3 and count() == [1, 0]
     code, out = script("--yes", *combos)
@@ -211,9 +215,19 @@ def test_the_script_repeats_stops_and_resumes(tmp_path):
     calls = [ln for ln in out.splitlines() if ln.startswith("CALL evidence")]
     name = json.loads(next((tmp_path / "runs/.batches").iterdir()).read_text())["name"]
     assert calls == [f"CALL evidence runs --batch {name}", f"CALL evidence runs --acceptance --batch {name}"]
+    assert f"--out=runs/batch-{name}.md --html=runs/batch-{name}.html" in out
     code, out = script("--yes", *combos)  # the same combinations again: a second full batch
     assert code == 0 and count() == [4, 4] and "--batch" in out
     assert len(list((tmp_path / "runs/.batches").iterdir())) == 2
+
+
+@pytest.mark.parametrize("out,page", [("./report", "./report.html"), ("dir.v1/result", "dir.v1/result.html"),
+                                      ("a.html", "a.html.html"), ("dir.v1/b.md", "dir.v1/b.html")])
+def test_the_web_page_goes_beside_the_report(tmp_path, out, page):
+    text = (ROOT / "scripts/run_open_evals.sh").read_text()
+    line = next(ln for ln in text.splitlines() if ln.startswith("HTML="))
+    r = subprocess.run(["bash", "-c", f'OUT="$1"; {line}\necho "$HTML"', "_", out], text=True, capture_output=True)
+    assert r.stdout.strip() == page
 
 
 def test_a_batch_is_not_finished_with_another_setup(tmp_path):

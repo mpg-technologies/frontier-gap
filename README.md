@@ -235,6 +235,9 @@ uv run python -m fg evidence runs --acceptance
 uv run python -m fg compare runs --expanded --out reports/comparison.md
 ```
 
+Add `--html reports/comparison.html` to get the same results as a web page with charts, which also explains what each score
+means. `scripts/run_open_evals.sh` writes one after every batch, beside its Markdown report in `runs/`.
+
 `fg compare --expanded` also needs test evidence for every run; collect any that is missing with
 `uv run python -m fg evidence runs`.
 

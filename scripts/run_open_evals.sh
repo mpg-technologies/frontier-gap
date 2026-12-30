@@ -4,7 +4,7 @@
 #   scripts/run_open_evals.sh                     # a new batch: 5 runs of each combo in COMBOS below
 #   scripts/run_open_evals.sh pi-deepseek-1214    # a new batch of the combos you name
 #   scripts/run_open_evals.sh --resume            # finish the last unfinished batch, paying only for what is left
-#   RUNS=3 scripts/run_open_evals.sh              # runs per combo; set OUT for the report path
+#   RUNS=3 scripts/run_open_evals.sh              # runs per combo; set OUT for the report path (.md; the web page goes beside it)
 #
 # Every start is a new batch, even for a combo you ran before. It shows the cost and asks first (--yes accepts it).
 # If the last batch is unfinished it stops, so you choose --resume or --new.
@@ -30,10 +30,18 @@ fg() { uv run --locked python -m fg "$@"; }
 log() { echo "== $(date '+%F %T') $*"; }
 runs_left() { fg batch left "$1" --batch "$BATCH"; }
 
+if [ -n "${OUT:-}" ]; then
+  dir=$(dirname -- "$OUT")
+  if [ ! -d "$dir" ] || [ ! -w "$dir" ] || [ -d "$OUT" ] || [ -d "${OUT%.md}.html" ]; then
+    log "cannot write the reports to OUT=$OUT; nothing was run"
+    exit 1
+  fi
+fi
 plan=$(fg batch open ${RUNS:+--runs "$RUNS"} --default-combos "$(IFS=,; echo "${COMBOS[*]}")" "$@") || exit $?
 read -r BATCH RUNS combos <<< "$plan"
 read -r -a COMBOS <<< "$combos"
 OUT=${OUT:-runs/batch-$BATCH.md}
+HTML=${OUT%.md}.html  # the same results as a web page
 
 log "batch $BATCH: $RUNS runs each of ${COMBOS[*]}, kit at $(git rev-parse --short HEAD)"
 fg images build || { log "image build failed"; exit 1; }
@@ -70,10 +78,10 @@ done
 log "scoring"
 fg evidence runs --batch "$BATCH" || failed+=(evidence)
 fg evidence runs --acceptance --batch "$BATCH" || failed+=(acceptance)
-fg compare runs --expanded --batch "$BATCH" --out "$OUT" || failed+=(compare)
+fg compare runs --expanded --batch "$BATCH" --out="$OUT" --html="$HTML" || failed+=(compare)
 
 if [ "${#failed[@]}" -gt 0 ]; then
   log "batch $BATCH has problems: ${failed[*]}. Finish it with --resume"
   exit 1
 fi
-log "batch $BATCH done: $OUT"
+log "batch $BATCH done: $OUT and $HTML"

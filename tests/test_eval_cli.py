@@ -79,8 +79,9 @@ def openrouter(monkeypatch):
     """Doctor's provider check reads OpenRouter's public endpoint list; tests never touch the network."""
     served = dict(SERVED)
     monkeypatch.setattr("fg.eval.doctor.openrouter_endpoints", lambda model: served.get(model, {}))
-    monkeypatch.setattr("fg.eval.doctor.openrouter_efforts", lambda: {r.model: ["low", r.reasoning_effort]
-                        for r in load_config().all_roles() if r.reasoning_effort})
+    monkeypatch.setattr("fg.eval.doctor.openrouter_efforts", lambda: {
+        r.model: ["low", *(o.reasoning_effort for o in load_config().all_roles() if o.model == r.model and o.reasoning_effort)]
+        for r in load_config().all_roles() if r.reasoning_effort})
     monkeypatch.setattr("fg.eval.doctor.openrouter_balance", lambda key: 20.0)
     monkeypatch.setattr("fg.eval.doctor._route_problem", lambda role, home, key: None)
     return served
